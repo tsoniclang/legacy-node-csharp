@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -10,14 +11,17 @@ static class NodeHand
     static int Events()
     {
         int total = 0;
-        Action<int>? message = null;
+        var events = new Dictionary<string, Action<int>>(StringComparer.Ordinal);
         void First(int value) => total += value;
         void Second(int value) => total += value;
-        message += First;
-        message += Second;
-        for (int i = 0; i < 200000; i++) message(i % 7);
-        message -= First;
-        message -= Second;
+        events.Add("message", First);
+        events["message"] += Second;
+        for (int i = 0; i < 200000; i++)
+        {
+            if (!events.TryGetValue("message", out var listeners)) throw new InvalidOperationException();
+            listeners(i % 7);
+        }
+        events.Remove("message");
         return total;
     }
 
