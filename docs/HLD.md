@@ -34,7 +34,7 @@ Use File.Copy after checking device and inode. copyFile succeeds on an alias of 
 
 ## Event delivery
 
-One registry belongs to the program loop. It holds the listener during a call and releases it after removal and return. A dispatch snapshots registration order and skips removed entries. PosixSignalRegistration only posts a notification to the program loop. The last removal unregisters the signal and wakes the pending read. The runtime invokes the program exit and failure hooks. Flush queued warnings before beforeExit and restore terminal attributes at exit.
+One registry belongs to the program loop. It holds the listener during a call and releases it after removal and return. A dispatch snapshots registration order and skips removed entries. PosixSignalRegistration only posts a notification to the program loop. A timer, listener or I/O source can wake a waiting program. Only main and background work determine program lifetime. The last removal unregisters the signal and wakes the pending read. The runtime invokes the program exit and failure hooks. Flush queued warnings before beforeExit and restore terminal attributes at exit.
 
 Start one poll thread and one interrupt pipe on the first descriptor wait of each program. Append requests under the waiter lock and coalesce wakeups into one byte. Only the waiter retires subscriptions and releases retained handles after poll returns. Program termination wakes the thread and cancels remaining waits. Interrupted system calls retry with the original deadlines.
 
@@ -119,3 +119,11 @@ start in dual-stack mode where available unless the caller opts out.
 Part 06 requires an immediate Dispose operation for each platform owner. For a record holding only managed data the release of its root ends its lifetime. A consuming call takes over the record. URL parameter replacement keeps the transferred array until growth is needed.
 
 On Linux, resolve the process memory controller from its membership and mount root. Apply the lowest finite hard or soft limit at the process and each visible ancestor, accounting for each level's usage when reporting available bytes. Limit the result to MemAvailable, using sysinfo when that field is absent. On macOS, os.freemem counts free pages. The process can also use inactive and purgeable pages. Read both counts from the same host statistics call. Omit inactive network interfaces.
+
+An HMAC digest releases its key and returns empty bytes on subsequent reads. A hash rejects repeated finalization.
+
+## Workers and message ports
+
+Each worker runs the program as a separate process, using the child provider and its dispatcher. One inherited Unix stream endpoint carries worker data first and then messages. The ordinary child monitor owns shutdown and exit status. Each endpoint has one reader, one writer and one FIFO. Explicit close finishes accepted writes. The dispatcher tracks ports weakly so an abandoned pair can be collected. Shutdown releases every queued descriptor on live ports.
+
+Use the common five-byte header and SCM_RIGHTS layout of Mojo and Rust. A transferred port carries undelivered reader bytes, unsent writer bytes and their descriptor positions before the message payload. A table entry of 0xFFFFFFFF belongs to the reader. Other entries are nondecreasing offsets in the writer bytes. Validate the counts and offsets and at most 253 descriptors before changing ownership. After acceptance stop the original endpoint immediately. The receiving task resumes inherited writes ahead of new messages. A listener keeps its current payload until dispatch ends. Copy byte slices at the send boundary and give each listener its own array.

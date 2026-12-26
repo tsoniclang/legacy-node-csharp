@@ -72,11 +72,9 @@ public static class performance_clock
             if (scheduled || Handler == null) return;
             var loop = ProgramDispatch.Current;
             scheduled = true;
-            loop.OperationStarted();
             loop.Post(_ =>
             {
                 scheduled = false;
-                loop.OperationCompleted();
                 if (Pending.Items.Count != 0) Handler?.Call(static call => call());
             }, null);
         }

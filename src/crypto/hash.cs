@@ -54,7 +54,8 @@ public static partial class crypto_native
     public static void hmacUpdateTextNative(crypto_state.HmacHandle h, string data, string encoding) => hmacUpdateNative(h, DecodeInput(data, encoding));
     public static byte[] hmacDigestNative(crypto_state.HmacHandle h)
     {
-        try { return h.Active().Finish(); }
+        if (h.Value is null) return [];
+        try { return h.Value.Finish(); }
         finally { h.Dispose(); }
     }
     public static string hmacDigestTextNative(crypto_state.HmacHandle h, string encoding) => EncodeDigest(hmacDigestNative(h), encoding);

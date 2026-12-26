@@ -66,6 +66,7 @@ internal sealed class Listeners : SynchronizationContext, IServiceProvider
         var first = events_registry.signalListener(signal, _ => result.Add("removed"));
         var second = events_registry.signalListener(signal, _ => result.Add("signal"));
         var wait = events_registry.waitSignal(first);
+        if (wait.IsCompleted || pending != 0) throw new Exception("signal wait prolonged the loop");
         events_registry.detach(first);
         events_registry.dispatchSignal(first, signal);
         events_registry.detach(second);

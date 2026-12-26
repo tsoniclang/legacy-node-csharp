@@ -62,12 +62,7 @@ public static partial class events_registry
         internal Task Wait()
         {
             if (active.Count == 0 || pending.Count > 0) return Task.CompletedTask;
-            if (waiter == null)
-            {
-                waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                loop.OperationStarted();
-            }
-            return waiter.Task;
+            return (waiter ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
         }
 
         private void Wake()
@@ -76,7 +71,6 @@ public static partial class events_registry
             var change = waiter;
             waiter = null;
             change.SetResult();
-            loop.OperationCompleted();
         }
 
         public void Dispose()

@@ -17,7 +17,7 @@ public sealed class TimerWait : SynchronizationContext, IServiceProvider
         var loop = new TimerWait();
         SetSynchronizationContext(loop);
         var once = timers_wait.immediateWait(true);
-        if (once.IsCompleted || loop.active != 1) throw new Exception();
+        if (once.IsCompleted || loop.active != 0 || loop.post == null) throw new Exception();
         loop.post!();
         if (!once.IsCompletedSuccessfully || loop.active != 0) throw new Exception();
         var every = timers_wait.startInterval(0, false);
@@ -27,6 +27,7 @@ public sealed class TimerWait : SynchronizationContext, IServiceProvider
         timers_wait.clearInterval(every);
         if (!next.IsCanceled || loop.active != 0) throw new Exception();
         var pending = timers_wait.timeoutWait(120000, true);
+        if (pending.IsCompleted || loop.active != 0) throw new Exception("timeout prolonged the loop");
         loop.stop.Cancel();
         if (!pending.IsCanceled || loop.active != 0) throw new Exception();
         loop.stop.Dispose();

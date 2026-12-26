@@ -20,10 +20,7 @@ public static class timers_handles
         internal bool HasRef => !Closed && referenced;
         internal void SetRef(bool value)
         {
-            if (Closed || referenced == value) return;
-            referenced = value;
-            if (value) loop.OperationStarted();
-            else loop.OperationCompleted();
+            if (!Closed) referenced = value;
         }
 
         internal NativeTimer(Action callback, uint delay, bool repeat, bool retain = false)

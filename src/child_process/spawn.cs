@@ -11,8 +11,6 @@ internal static unsafe partial class ChildSpawn
     private static partial int pipe(int* fd);
     [LibraryImport("libc", SetLastError = true)]
     private static partial int pipe2(int* fd, int flags);
-    [LibraryImport("System.Native", EntryPoint = "SystemNative_FcntlSetIsNonBlocking", SetLastError = true)]
-    private static partial int NonBlocking(nint fd, int enabled);
     [LibraryImport("libc", SetLastError = true)]
     private static partial int fcntl(int fd, int command);
     [LibraryImport("libc")]
@@ -143,8 +141,7 @@ internal static unsafe partial class ChildSpawn
             ends.Add(write);
             var child = i == 0 ? read : write;
             parents[i] = i == 0 ? write : read;
-            if (NonBlocking(parents[i]!.DangerousGetHandle(), 1) != 0)
-                throw HostError.Failure(Marshal.GetLastPInvokeError(), "set nonblocking");
+            Descriptors.SetNonBlocking(parents[i]!);
             Check(posix_spawn_file_actions_adddup2(actions, checked((int)child.DangerousGetHandle()), i));
         }
     }

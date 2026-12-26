@@ -1,6 +1,6 @@
 {
     "node-mojo": {
-        "commit": "27767182394ef89b9896da205cb21bc8a1107f28",
+        "commit": "835a37d747db9d14b93d59b32a01c3ec80ce41ad",
         "files": [
             "src/assert.ts",
             "src/assert/strict.ts",
@@ -244,6 +244,13 @@
             "src/util/options.ts",
             "src/util/platform.ts",
             "src/util/terminal.ts",
+            "src/worker_threads.ts",
+            "src/worker_threads/native.rules.json",
+            "src/worker_threads/native.ts",
+            "src/worker_threads/options.ts",
+            "src/worker_threads/platform.ts",
+            "src/worker_threads/ports.ts",
+            "src/worker_threads/worker.ts",
             "src/zlib.ts",
             "src/zlib/native.rules.json",
             "src/zlib/native.ts",
@@ -252,7 +259,7 @@
         ]
     },
     "globals-csharp": {
-        "commit": "cbbd5a7d0c2ecccaba46fb3f36ac6e4b73a0eaeb",
+        "commit": "9245662db949a4d9516fcdaeed6eb3f56f352675",
         "files": [
             "src/crypto/evp.cs",
             "src/crypto/evp_native.cs",

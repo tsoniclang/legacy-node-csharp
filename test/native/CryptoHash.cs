@@ -16,6 +16,12 @@ internal static class CryptoHashProbe
         var mac = crypto_native.createHmacNative("sha256", Encoding.ASCII.GetBytes("key"));
         crypto_native.hmacUpdateNative(mac, abc);
         if (crypto_native.hmacDigestNative(mac).Length != 32) throw new Exception("HMAC digest");
+        if (crypto_native.hmacDigestNative(mac).Length != 0 || crypto_native.hmacDigestTextNative(mac, "hex") != "")
+            throw new Exception("Repeated HMAC digest");
+        try { crypto_native.hmacUpdateNative(mac, abc); throw new Exception("Repeated HMAC update"); }
+        catch (InvalidOperationException error) when (error.Message.StartsWith("ERR_CRYPTO_HASH_FINALIZED:")) { }
+        try { crypto_native.hashDigestNative(original); throw new Exception("Repeated hash digest"); }
+        catch (InvalidOperationException error) when (error.Message.StartsWith("ERR_CRYPTO_HASH_FINALIZED:")) { }
         if (!crypto_native.nodeTimingSafeEqual(abc, abc) || crypto_native.nodeTimingSafeEqual(abc, new byte[3]))
             throw new Exception("Comparison");
         using var extra = crypto_native.createHashNative("sha224");
