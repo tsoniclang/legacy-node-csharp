@@ -4,8 +4,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using System.Threading;
+using System.Runtime.InteropServices;
+using System.Buffers.Binary;
+using Microsoft.Win32.SafeHandles;
 
-public static class @fs_inotify
+public static partial class @fs_inotify
 {
     public sealed class NativeWatch
     {
@@ -17,12 +20,17 @@ public static class @fs_inotify
         internal bool Closed;
         internal CancellationTokenRegistration Cleanup;
         internal string Last = "";
+        internal string FileName = "";
+        internal SafeFileHandle? FileWatch;
+        internal byte[] Input = [];
+        internal int At, End;
+        internal readonly HashSet<DescriptorWait> Waits = [];
         internal void Push(string kind, string name)
         {
             TaskCompletionSource? waiter;
             lock (Gate)
             {
-                if (Closed) return;
+                if (Closed || Error != null) return;
                 Events.Enqueue((kind, name.Replace(Path.DirectorySeparatorChar, '/')));
                 waiter = Waiter; Waiter = null;
             }
@@ -37,18 +45,27 @@ public static class @fs_inotify
     }
     public static NativeWatch watchOpen(string path, string basename, bool recursive)
     {
-        if (string.IsNullOrEmpty(path)) throw new ArgumentException("Path is empty");
+        if (string.IsNullOrEmpty(path)) throw HostError.Failure(2, path);
         string full = Path.GetFullPath(path);
-        FileAttributes attributes;
-        try { attributes = File.GetAttributes(full); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw @fs.Translate(e, full); }
-        bool folder = (attributes & FileAttributes.Directory) != 0;
+        bool folder = (@fs.statNumbers(full, true)[0] & 0xf000) == 0x4000;
         var watch = new NativeWatch();
         try
         {
-            if (folder) Attach(watch, full, recursive, false, basename);
-            string? parent = Path.GetDirectoryName(full);
-            if (parent is not null) Attach(watch, parent, false, true, Path.GetFileName(full));
+            if (!folder && OperatingSystem.IsLinux())
+            {
+                int fd = inotify_init1(0x80800);
+                if (fd < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "inotify_init1");
+                watch.Input = new byte[4096];
+                watch.FileWatch = new SafeFileHandle((nint)fd, true);
+                if (inotify_add_watch(fd, full, 0xfc6) < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "inotify_add_watch");
+                watch.FileName = basename.Length == 0 ? Path.GetFileName(full) : basename;
+            }
+            else
+            {
+                if (folder) Attach(watch, full, recursive, false, basename);
+                string? parent = Path.GetDirectoryName(full);
+                if (parent is not null) Attach(watch, parent, false, true, Path.GetFileName(full));
+            }
             foreach (var source in watch.Sources) source.EnableRaisingEvents = true;
             if (SynchronizationContext.Current is IServiceProvider provider &&
                 provider.GetService(typeof(CancellationToken)) is CancellationToken end)
@@ -75,12 +92,54 @@ public static class @fs_inotify
         };
         source.Error += (_, e) => watch.Fail(@fs.Translate(e.GetException(), directory));
     }
+    [LibraryImport("libc", SetLastError = true)] private static partial int inotify_init1(int flags);
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int inotify_add_watch(int fd, string path, uint mask);
+    [LibraryImport("libc", SetLastError = true)]
+    private static unsafe partial nint read(SafeFileHandle fd, byte* data, nuint size);
+    private static unsafe string? FileNext(NativeWatch watch)
+    {
+        var fd = watch.FileWatch!;
+        while (true)
+        {
+            if (watch.At == watch.End)
+            {
+                nint count;
+                fixed (byte* bytes = watch.Input)
+                { do { count = read(fd, bytes, (nuint)watch.Input.Length); } while (count < 0 && Marshal.GetLastPInvokeError() == 4); }
+                if (count < 0)
+                {
+                    int error = Marshal.GetLastPInvokeError(); if (error == 11) return null;
+                    throw HostError.Failure(error, "inotify read");
+                }
+                if (count == 0) return null;
+                watch.At = 0; watch.End = checked((int)count);
+            }
+            if (watch.End - watch.At < 16) throw new IOException("ERR_FS_WATCHER: Invalid inotify event");
+            var data = watch.Input.AsSpan(watch.At, watch.End - watch.At);
+            uint mask = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
+            uint length = BinaryPrimitives.ReadUInt32LittleEndian(data[12..]);
+            if (length > (uint)(data.Length - 16)) throw new IOException("ERR_FS_WATCHER: Invalid inotify event");
+            watch.At += checked(16 + (int)length);
+            if ((mask & 0x4000) != 0) throw new IOException("ERR_FS_WATCHER_QUEUE_OVERFLOW: File watch queue overflow");
+            if ((mask & 0x8000) != 0) continue;
+            watch.Last = watch.FileName;
+            return (mask & 6) != 0 ? "change" : "rename";
+        }
+    }
+    private static async Task FileReady(NativeWatch source, SafeFileHandle fd)
+    {
+        var wait = new DescriptorWait(); source.Waits.Add(wait);
+        try { await wait.WaitAsync(checked((int)fd.DangerousGetHandle()), 1, fd); }
+        finally { lock (source.Gate) source.Waits.Remove(wait); }
+    }
     public static string? watchNext(NativeWatch source)
     {
         lock (source.Gate)
         {
             if (source.Closed) return null;
-            if (source.Error is not null) throw source.Error;
+            if (source.Events.Count == 0 && source.Error is not null) throw source.Error;
+            if (source.FileWatch is not null) return FileNext(source);
             if (!source.Events.TryDequeue(out var item)) return null;
             source.Last = item.Name;
             return item.Kind;
@@ -93,6 +152,8 @@ public static class @fs_inotify
         lock (source.Gate)
         {
             if (source.Closed || source.Events.Count != 0 || source.Error is not null) return Task.CompletedTask;
+            if (source.At < source.End) return Task.CompletedTask;
+            if (source.FileWatch is not null) return FileReady(source, source.FileWatch);
             source.Waiter ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
             return source.Waiter.Task;
         }
@@ -103,6 +164,8 @@ public static class @fs_inotify
         TaskCompletionSource? waiter;
         lock (source.Gate) { if (source.Closed) return; source.Closed = true; waiter = source.Waiter; source.Waiter = null; }
         source.Cleanup.Unregister();
+        lock (source.Gate) foreach (var wait in source.Waits) wait.Wake();
+        source.FileWatch?.Dispose(); source.FileWatch = null;
         foreach (var watcher in source.Sources) watcher.Dispose();
         waiter?.TrySetResult();
     }

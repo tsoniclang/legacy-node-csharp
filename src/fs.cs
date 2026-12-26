@@ -135,7 +135,12 @@ public static unsafe partial class @fs
     public static void writeBytes(string path, ReadOnlySpan<byte> data, bool append)
     {
         using var file = fs_handle.FileHandleHandle.open(path, append ? "a" : "w", false, 0);
-        file.write(data, null);
+        while (!data.IsEmpty)
+        {
+            uint written = file.write(data, null);
+            if (written == 0) throw new IOException("EIO: write returned zero");
+            data = data[checked((int)written)..];
+        }
     }
 
     public static void writeText(string path, string data, bool append) =>

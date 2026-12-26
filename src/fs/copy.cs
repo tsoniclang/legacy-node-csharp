@@ -24,9 +24,9 @@ public static class @fs_copy
 
 public static unsafe partial class @fs
 {
-    private static bool SameFile(string source, string target, bool followSource)
+    private static bool SameFile(string source, string target, bool followSource, bool followTarget = false)
     {
-        var a = Identity(source, followSource); var b = Identity(target, false);
+        var a = Identity(source, followSource); var b = Identity(target, followTarget);
         return a.Device == b.Device && a.Inode == b.Inode;
     }
     private readonly record struct FileIdentity(ulong Device, ulong Inode);
@@ -48,10 +48,10 @@ public static unsafe partial class @fs
     {
         long[] info = statNumbers(from, policy.Links.Follow);
         long kind = info[0] & 0xf000;
-        long[]? existing = statOptional(to, false, false);
+        long[]? existing = statOptional(to, policy.Links.Follow, false);
         if (existing is not null)
         {
-            if (SameFile(from, to, policy.Links.Follow)) throw new IOException("ERR_FS_CP_EINVAL: Source and destination are the same");
+            if (SameFile(from, to, policy.Links.Follow, policy.Links.Follow)) throw new IOException("ERR_FS_CP_EINVAL: Source and destination are the same");
             bool destFolder = (existing[0] & 0xf000) == 0x4000;
             if (kind == 0x4000 && !destFolder) throw new IOException("ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite a file with a directory");
             if (kind != 0x4000 && destFolder) throw new IOException("ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite a directory with a file");

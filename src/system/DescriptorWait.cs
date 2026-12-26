@@ -181,22 +181,33 @@ internal sealed partial class DescriptorWait
             }
         }
 
-        private (int, int) Prepare(int count)
+        // An addition and its interrupt can share the byte that woke an
+        // earlier snapshot. Recheck every subscription before sleeping.
+        private (int, int, int) Prepare()
         {
+            long now = Environment.TickCount64;
             long earliest = long.MaxValue;
+            int count = Requests.Count, kept = 0;
             int size = 1;
             buffer[0] = new() { Fd = (int)reader.DangerousGetHandle(), Events = 1 };
             for (int i = 0; i < count; i++)
             {
                 var request = Requests[i];
+                if (request.Subscription.interrupted || request.Deadline <= now)
+                {
+                    request.Complete(null);
+                    continue;
+                }
+                Requests[kept++] = request;
                 int next = checked(size + request.Entries.Length);
                 if (next > buffer.Length) Array.Resize(ref buffer, Math.Max(next, buffer.Length * 2));
                 request.Entries.CopyTo(buffer, size);
                 size = next;
                 earliest = Math.Min(earliest, request.Deadline);
             }
+            if (kept != count) Requests.RemoveRange(kept, count - kept);
             int timeout = earliest == long.MaxValue ? -1 : (int)Math.Clamp(earliest - Environment.TickCount64, 0, int.MaxValue);
-            return (size, timeout);
+            return (kept, size, timeout);
         }
 
         // Requests may only be appended by other threads while poll is running.
@@ -235,8 +246,7 @@ internal sealed partial class DescriptorWait
                     int count, size, timeout;
                     lock (this)
                     {
-                        count = Requests.Count;
-                        (size, timeout) = Prepare(count);
+                        (count, size, timeout) = Prepare();
                     }
                     if (Poll(buffer.AsSpan(0, size), timeout))
                         lock (this) Publish(count);

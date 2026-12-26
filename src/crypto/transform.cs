@@ -99,6 +99,7 @@ public static partial class crypto_state
         internal byte[] Update(ReadOnlySpan<byte> bytes)
         {
             CryptoEvp.Start();
+            if (IsClosed || IsInvalid) throw new InvalidOperationException("Trying to add data in unsupported state");
             int capacity = blockSize == 1 ? bytes.Length : checked(bytes.Length + blockSize);
             byte[] output = GC.AllocateUninitializedArray<byte>(capacity);
             try

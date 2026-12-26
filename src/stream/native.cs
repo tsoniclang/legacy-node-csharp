@@ -21,6 +21,7 @@ public static partial class stream_native
         internal int? Descriptor;
         internal SafeFileHandle? OwnedFd;
         internal long? Position;
+        internal bool Positioned;
         internal long? End;
         internal uint Count = 65536;
         internal bool Reading, Closed, Eof, WriteEnded;
@@ -45,6 +46,7 @@ public static partial class stream_native
     public static void fileRange(NativeStream file, long? start, long? end, uint count)
     {
         file.Position = start ?? (end.HasValue ? 0 : null);
+        file.Positioned = start.HasValue;
         file.End = end;
         file.Count = Math.Max(1, count);
     }
@@ -119,7 +121,7 @@ public static partial class stream_native
             long remaining = end - (s.Position ?? 0);
             if (remaining < size) size = Math.Max(0, remaining + 1);
         }
-        return await file.readAsync(s.Position, checked((uint)size));
+        return await file.readAsync(s.Positioned ? s.Position : null, checked((uint)size));
     }
     public static void deliver(Adoption port, byte[] data, string? error)
     {
@@ -156,7 +158,8 @@ public static partial class stream_native
         var result = s.Ready; s.Ready = null; return result;
     }
     public static Task waitRead(Adoption port) => port.State.Descriptor.HasValue
-        ? PollAsync(port, 1) : Until(port.State, s => port.Closed || s.Eof || !port.Paused && s.Ready is not null);
+        ? PollAsync(port, 1) : Until(port.State, s => port.Closed || s.Eof || !port.Paused &&
+            (s.Ready is not null || s.Path is null && s.File is not null && !s.Reading));
     public static void checkWrite(Adoption port)
     {
         if (port.State.Error is string error) throw new IOException(error);
@@ -170,7 +173,7 @@ public static partial class stream_native
         while (offset < data.Length)
         {
             byte[] part = offset == 0 ? data : data.AsSpan(offset).ToArray();
-            long? position = port.State.Position is long pos ? checked(pos + offset) : null;
+            long? position = port.State.Positioned && port.State.Position is long pos ? checked(pos + offset) : null;
             uint written = await file.writeAsync(part, position);
             if (written == 0) throw new IOException("write returned zero");
             offset += checked((int)written);

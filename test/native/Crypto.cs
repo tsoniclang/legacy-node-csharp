@@ -54,6 +54,8 @@ internal static class Crypto
         using var sender = cipher(mode, key, iv);
         if (auth) cipherSetAADNative(sender, [1]);
         byte[] encoded = [..cipherUpdateDataNative(sender, plain), ..cipherFinalNative(sender)];
+        try { cipherUpdateDataNative(sender, plain); throw new Exception("update after final succeeded"); }
+        catch (InvalidOperationException e) when (e.Message == "Trying to add data in unsupported state") { }
         foreach (bool bad in auth ? new[] { false, true } : new[] { false })
         {
             using var receiver = decipher(mode, key, iv);
