@@ -87,9 +87,9 @@ internal static partial class DnsCares
     [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_addr6")]
     internal static partial nint GetAddr6(nint a0, uint a1);
     [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_bin")]
-    internal static partial nint GetBinary(nint a0, uint a1, out nuint a2);
+    internal static partial nint GetBinary(nint a0, uint a1, ref nuint a2);
     [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_abin_cnt")]
     internal static partial nuint CountBinary(nint a0, uint a1);
     [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_abin")]
-    internal static partial nint GetBinaryAt(nint a0, uint a1, nuint a2, out nuint a3);
+    internal static partial nint GetBinaryAt(nint a0, uint a1, nuint a2, ref nuint a3);
 }

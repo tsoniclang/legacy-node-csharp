@@ -263,7 +263,8 @@ public static partial class @dns_native
     private static byte[] Binary(nint rr, uint key, nuint? i = null)
     {
         nuint n = 0;
-        nint p = i is null ? DnsCares.GetBinary(rr, key, out n) : DnsCares.GetBinaryAt(rr, key, i.Value, out n);
+        // Missing records can return null without writing a length. Preserve zero in that case.
+        nint p = i is null ? DnsCares.GetBinary(rr, key, ref n) : DnsCares.GetBinaryAt(rr, key, i.Value, ref n);
         if (p == 0 && n != 0) throw new InvalidOperationException("EBADRESP: Missing DNS data");
         unsafe { return new ReadOnlySpan<byte>((void*)p, checked((int)n)).ToArray(); }
     }
