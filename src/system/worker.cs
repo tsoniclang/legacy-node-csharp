@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 internal static partial class WorkerIdentity
 {
     [LibraryImport("libc", SetLastError = true)] private static unsafe partial int getsockopt(int fd, int level, int name, void* value, ref uint length);
-    [LibraryImport("libc", SetLastError = true)] private static partial int fcntl(int fd, int command, int flags);
+    [LibraryImport("libc", SetLastError = true)] private static partial int ioctl(int fd, nuint request);
     [LibraryImport("libc")] private static partial int getppid();
     [LibraryImport("libc")] private static partial int close(int fd);
     private static readonly object Gate = new();
@@ -60,7 +60,7 @@ internal static partial class WorkerIdentity
             try { process = Process.GetProcessById(parent); }
             catch (ArgumentException) { Environment.Exit(1); return; }
             if (process.HasExited || getppid() != parent) { process.Dispose(); Environment.Exit(1); }
-            if (fcntl(fd, 2, 1) < 0) { process.Dispose(); throw new Win32Exception(Marshal.GetLastPInvokeError()); }
+            if (ioctl(fd, OperatingSystem.IsMacOS() ? 0x20006601u : 0x5451u) < 0) { process.Dispose(); throw new Win32Exception(Marshal.GetLastPInvokeError()); }
             channel = fd;
             identity = Environment.ProcessId;
             ProcessEnvironment.Change("TSONIC_PARENT_PID", null);
