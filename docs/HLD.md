@@ -23,3 +23,13 @@ Use fixed-argument interop. On Apple silicon a C variadic argument goes on the s
 ## URL and connection providers
 
 Use the portable URL parsers and the same UTS 46 service as globals. URL replacement updates an attached search-parameter handle in place. The address, socket, pool and TLS providers are shared with globals at the pin in form.json. The connection queue owns serialization, with the asynchronous SslStream operations behind the TLS declarations.
+
+## Files and streams
+
+One FileStream owns each open file. Positioned I/O uses RandomAccess. Close rejects new work and waits for existing users. Append checks the identity of the reopened descriptor before use. A directory page transfers the names and kinds arrays together because the C# provider cannot resize a borrowed Tsonic list. FileSystemWatcher delivers path changes to a locked queue. Its native host can coalesce events.
+
+A stream adoption owns its file only when requested. Standard descriptors stay open. Reads honor inclusive ranges. Cancellation at loop shutdown releases an opened descriptor even when the program has yet to adopt it.
+
+## Event delivery
+
+One registry belongs to the program loop. It holds the listener during a call and releases it after removal and return. A dispatch snapshots registration order and skips removed entries. PosixSignalRegistration only posts a notification to the program loop. The last removal unregisters the signal and wakes the pending read. The runtime invokes the program exit and failure hooks. Flush queued warnings before beforeExit and restore terminal attributes at exit.

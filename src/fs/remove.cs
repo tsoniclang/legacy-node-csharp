@@ -1,0 +1,140 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+
+public static unsafe partial class @fs
+{
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int open(string name, int flags);
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int openat(int fd, string name, int flags);
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int unlinkat(int fd, string name, int flags);
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int rmdir(string name);
+    [LibraryImport("libc", SetLastError = true)] private static partial nint fdopendir(int fd);
+    [LibraryImport("libc", SetLastError = true)] private static partial nint readdir(nint stream);
+    [LibraryImport("libc")] private static partial int closedir(nint stream);
+    [LibraryImport("libc")] private static partial int close(int fd);
+    [LibraryImport("libc", EntryPoint = "__errno_location")] private static partial int* LinuxErrno();
+    [LibraryImport("libc", EntryPoint = "__error")] private static partial int* DarwinErrno();
+    private static int* Errno() => OperatingSystem.IsMacOS() ? DarwinErrno() : LinuxErrno();
+    private static int FolderFlags => OperatingSystem.IsMacOS() ? 0x1100100 : 0xb0000;
+    private static void RemoveAt(int fd, string name, byte kind, string path, bool force)
+    {
+        if (kind is 4 or 0)
+        {
+            int child = openat(fd, name, FolderFlags);
+            if (child >= 0)
+            {
+                EmptyFolder(child, path, force);
+                UnlinkAt(fd, name, OperatingSystem.IsMacOS() ? 128 : 512, path, force);
+                return;
+            }
+            int code = Marshal.GetLastPInvokeError();
+            int loop = OperatingSystem.IsMacOS() ? 62 : 40;
+            if (code != 20 && code != loop)
+            { if (force && code == 2) return; throw Failure(path, code); }
+        }
+        UnlinkAt(fd, name, 0, path, force);
+    }
+    private static void UnlinkAt(int fd, string name, int flags, string path, bool force)
+    {
+        if (unlinkat(fd, name, flags) == 0) return;
+        int code = Marshal.GetLastPInvokeError();
+        if (!force || code != 2) throw Failure(path, code);
+    }
+    private static void EmptyFolder(int fd, string path, bool force)
+    {
+        nint stream = fdopendir(fd);
+        if (stream == 0) { int code = Marshal.GetLastPInvokeError(); _ = close(fd); throw Failure(path, code); }
+        try
+        {
+            while (true)
+            {
+                *Errno() = 0;
+                nint entry = readdir(stream);
+                if (entry == 0)
+                { int code = Marshal.GetLastPInvokeError(); if (code != 0) throw Failure(path, code); break; }
+                int typeOffset = OperatingSystem.IsMacOS() ? 20 : 18;
+                byte kind = *((byte*)entry + typeOffset);
+                string name = Marshal.PtrToStringUTF8(entry + typeOffset + 1)!;
+                if (name is "." or "..") continue;
+                RemoveAt(fd, name, kind, Path.Combine(path, name), force);
+            }
+        }
+        finally { _ = closedir(stream); }
+    }
+    private static void RemoveTree(string path, bool force, bool recursive)
+    {
+        long[]? info = statOptional(path, false, !force);
+        if (info is null) return;
+        if ((info[0] & 0xf000) != 0x4000)
+        {
+            if (unlink(PathArg(path)) != 0) { int code = Marshal.GetLastPInvokeError(); if (!force || code != 2) throw Failure(path, code); }
+            return;
+        }
+        if (!recursive) throw new IOException("EISDIR: Cannot remove a directory without recursive mode");
+        int fd = open(PathArg(path), FolderFlags);
+        if (fd < 0)
+        {
+            int error = Marshal.GetLastPInvokeError();
+            if (force && error == Missing) return;
+            throw Failure(path, error);
+        }
+        EmptyFolder(fd, path, force);
+        if (rmdir(PathArg(path)) != 0)
+        { int code = Marshal.GetLastPInvokeError(); if (!force || code != 2) throw Failure(path, code); }
+    }
+}
+
+public static unsafe partial class @fs
+{
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int fstatat(int fd, string name, ulong* data, int flags);
+
+    internal static (string[], byte[]) ReadDirectory(string path)
+    {
+        bool mac = OperatingSystem.IsMacOS();
+        int fd = open(PathArg(path), FolderFlags & ~(mac ? 0x100 : 0x20000));
+        if (fd < 0) throw Failure(path, Marshal.GetLastPInvokeError());
+        nint stream = fdopendir(fd);
+        if (stream == 0) { int code = Marshal.GetLastPInvokeError(); close(fd); throw Failure(path, code); }
+        var entries = new System.Collections.Generic.List<(byte[] Name, byte Kind)>();
+        try
+        {
+            ulong* info = stackalloc ulong[18];
+            while (true)
+            {
+                nint entry = readdir(stream);
+                if (entry == 0)
+                {
+                    int code = Marshal.GetLastPInvokeError();
+                    if (code != 0) throw Failure(path, code);
+                    break;
+                }
+                int index = mac ? 20 : 18;
+                byte kind = *((byte*)entry + index);
+                string name = Marshal.PtrToStringUTF8(entry + index + 1)!;
+                if (name is "." or "..") continue;
+                if (kind == 0)
+                {
+                    CheckResult(fstatat(fd, name, info, mac ? 0x20 : 0x100), path);
+                    kind = (byte)(((mac ? info[0] >> 32 : info[3]) >> 12) & 15);
+                }
+                entries.Add((System.Text.Encoding.UTF8.GetBytes(name), kind));
+            }
+        }
+        finally { closedir(stream); }
+        entries.Sort(static (a,b) => a.Name.AsSpan().SequenceCompareTo(b.Name));
+        var names = new string[entries.Count];
+        var kinds = new byte[entries.Count];
+        for (int i = 0; i < entries.Count; i++)
+        {
+            names[i] = System.Text.Encoding.UTF8.GetString(entries[i].Name);
+            kinds[i] = entries[i].Kind;
+        }
+        return (names, kinds);
+    }
+}

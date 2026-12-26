@@ -1,0 +1,52 @@
+using System;
+using System.IO;
+using F = fs_handle.FileHandleHandle;
+
+public static class FileProbe
+{
+    public static async System.Threading.Tasks.Task Main()
+    {
+        string root = fs.makeTemporary(Path.Join(".temp", "tsonic-fs-"));
+        try
+        {
+            string file = Path.Combine(root, "one");
+            fs.writeText(file, "hello", false);
+            using (var fd = F.open(file, "r+", false, 0))
+            {
+                var data = new byte[2];
+                if (fd.read(1, data) != 2 || data[0] != 'e' || data[1] != 'l') throw new Exception("position read");
+                var write = fd.writeAsync(new byte[] { 88 }, 1);
+                await fd.closeAsync();
+                if (await write != 1 || !fd.isClosed()) throw new Exception("pending close");
+            }
+            if (fs.readText(file, "utf8") != "hXllo") throw new Exception("write");
+            var policy = new fs_copy.CopyPolicy(true, true, false, false, new fs_copy.CopyLinks(false, false));
+            string copy = Path.Combine(root, "copy");
+            fs.cpNative(file, copy, policy);
+            if (fs.readText(copy, "utf8") != "hXllo") throw new Exception("copy");
+            await fs_promises.removeEntryTask(copy, false, false);
+            using (var append = F.open(file, "a+", false, 0))
+            {
+                append.write([33], null);
+                if ((await append.statAsync())[1] != 6) throw new Exception("append");
+            }
+            if (fs.readText(file, "hex") != "68586c6c6f21") throw new Exception("hex read");
+            fs.makeLink("one", Path.Combine(root, "link"));
+            using var page = await fs_promises.directoryTask(root);
+            if (page.takeNames() is not ["link", "one"] || page.takeKinds() is not [10, 8])
+                throw new Exception("directory page");
+            var watch = fs_inotify.watchOpen(root, "", false);
+            try
+            {
+                fs.writeText(file, "watch", true);
+                await fs_inotify.watchReady(watch).WaitAsync(TimeSpan.FromSeconds(3));
+                if (fs_inotify.watchNext(watch) == null || fs_inotify.watchName(watch) != "one")
+                    throw new Exception("watch");
+            }
+            finally { fs_inotify.watchClose(watch); }
+            fs.makeLink(".", Path.Combine(root, "loop"));
+            if (fs.fileSystemNumbers(root)[1] <= 0) throw new Exception("statfs");
+        }
+        finally { fs.removeEntry(root, true, true); }
+    }
+}

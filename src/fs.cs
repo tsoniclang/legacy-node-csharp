@@ -27,7 +27,7 @@ public static unsafe partial class @fs
         throw new ArgumentException("A path cannot contain a null character");
 
     private static IOException Failure(string path, int error) =>
-        new IOException($"{path}: {new Win32Exception(error).Message}", error);
+        HostError.Failure(error, path);
 
     public static string fullPath(string path)
     {
@@ -93,12 +93,13 @@ public static unsafe partial class @fs
 
     public static byte[] readBytes(string path) => File.ReadAllBytes(path);
     public static string readText(string path, string encoding) =>
-        encoding == "utf8" ? Encoding.UTF8.GetString(readBytes(path)) : throw new ArgumentException(encoding);
+        encoding == "utf8" ? Encoding.UTF8.GetString(readBytes(path)) :
+        new string_decoder.NativeDecoder(encoding).read(readBytes(path), true);
 
     public static void writeBytes(string path, ReadOnlySpan<byte> data, bool append)
     {
-        using var file = new FileStream(path, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
-        file.Write(data);
+        using var file = fs_handle.FileHandleHandle.open(path, append ? "a" : "w", false, 0);
+        file.write(data, null);
     }
 
     public static void writeText(string path, string data, bool append) =>
@@ -152,20 +153,6 @@ public static unsafe partial class @fs
 
     public static void makeLink(string target, string path) => File.CreateSymbolicLink(PathArg(path), PathArg(target));
 
-    public static void removeEntry(string path, bool force, bool recursive)
-    {
-        long kind;
-        try { kind = statNumbers(path, false)[0] & 0xf000; }
-        catch (IOException e) when (force && e.HResult == Missing) { return; }
-        if (kind == 0x4000)
-        {
-            if (!recursive) throw new IOException("Cannot remove a directory without recursive mode");
-            Directory.Delete(path, true);
-        }
-        else if (unlink(path) != 0)
-        {
-            int error = Marshal.GetLastPInvokeError();
-            if (!force || error != Missing) throw Failure(path, error);
-        }
-    }
+    public static void removeEntry(string path, bool force, bool recursive) =>
+        RemoveTree(PathArg(path), force, recursive);
 }
