@@ -165,10 +165,22 @@ public static partial class network_socket
                 DatagramConnect(sock, address);
                 return true;
             }
-            var task = sock.Raw.ConnectAsync(address.Point);
+            var task = ConnectStream(sock.Raw, address.Point);
             if (task.IsCompletedSuccessfully) return true;
             sock.Connecting = task;
             return false;
+        }
+        catch (SocketException e) { throw HostError.Socket(e); }
+    }
+
+    private static async Task ConnectStream(Socket socket, EndPoint address)
+    {
+        try { await socket.ConnectAsync(address).ConfigureAwait(false); }
+        catch (SocketException e) when (address is UnixDomainSocketEndPoint &&
+            e.SocketErrorCode == SocketError.AddressNotAvailable)
+        {
+            // Socket maps ENOENT to AddressNotAvailable for a missing Unix endpoint.
+            throw HostError.Failure(2, "connect");
         }
         catch (SocketException e) { throw HostError.Socket(e); }
     }

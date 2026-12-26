@@ -1,6 +1,8 @@
 namespace tsonic.node_csharp;
 using System;
 using System.Net.Security;
+using System.Net.Sockets;
+using System.IO;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
@@ -14,6 +16,7 @@ public static class network_tls
     {
         internal readonly NativeContext Context;
         internal readonly SslStream Stream;
+        private readonly Socket transport;
         internal readonly TaskCompletionSource<string> Offered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource<SslServerAuthenticationOptions> Selected =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,7 +31,7 @@ public static class network_tls
             _ = context.SessionVersions();
             Context = context;
             Pause = pause;
-            var raw = socket.Raw;
+            var raw = transport = socket.Raw;
             // NetworkStream requires blocking mode. All transport reads and writes use async socket I/O.
             raw.Blocking = true;
             Stream = new SslStream(new System.Net.Sockets.NetworkStream(raw, ownsSocket: false), false);
@@ -71,7 +74,21 @@ public static class network_tls
             return result;
         }
 
-        internal Task Start()
+        internal async Task Start()
+        {
+            try { await Authenticate().ConfigureAwait(false); }
+            catch (IOException error) when (error.InnerException is SocketException cause)
+            {
+                throw HostError.Socket(cause);
+            }
+            catch (IOException error) when (error.InnerException == null &&
+                transport.Poll(0, SelectMode.SelectRead) && transport.Available == 0)
+            {
+                throw new IOException("ECONNRESET: Peer closed during TLS handshake", error);
+            }
+        }
+
+        private Task Authenticate()
         {
             if (Context.Server)
                 return Pause ? Stream.AuthenticateAsServerAsync(Select, null, CancellationToken.None)

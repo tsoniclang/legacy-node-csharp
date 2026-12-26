@@ -16,3 +16,7 @@ Sessions use TLS 1.2 or 1.3 within the requested range. The host supplies the de
 Node crypto uses OpenSSL 3 for scrypt, extended digest names, algorithm lists, extra key types and incremental cipher modes. These operations need libcrypto.so.3 on Linux or the bundled libcrypto.3.dylib on macOS. As in Node, authenticated decryption streams provisional bytes from update. Use them only after final has verified the tag.
 
 On C#, the Brotli mode has no effect. .NET does not offer it.
+
+## Worker ports on macOS
+
+If delivery of a transferred port matters, wait for a reply before exiting because the system can reclaim an unreceived port when the sender exits.

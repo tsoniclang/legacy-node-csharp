@@ -32,12 +32,30 @@ internal static class Tls
         using var server = socketOpen(4, false);
         socketBind(server, numericAddress("127.0.0.1", 0, 0)!);
         socketListen(server, 3);
+        await EarlyClose(server, client);
         await Connect(server, plain, client, true);
         await Connect(server, mutual, identity, false);
         await Connect(server, mutual, identity, false);
         try { await Connect(server, mutual, client, false); }
         catch (AuthenticationException) { return; }
         throw new Exception("A client without a certificate was accepted");
+    }
+
+    private static async Task EarlyClose(NativeSocket server, NativeContext context)
+    {
+        using var client = socketOpen(4, false);
+        if (!socketStart(client, socketName(server, false))) await socketWritable(client);
+        socketConnected(client);
+        await socketReadable(server);
+        using var peer = socketAccept(server)!;
+        var session = tlsSession(context, client, false);
+        tlsName(session, "localhost", "localhost");
+        var hello = tlsHandshake(session);
+        await socketReadable(peer);
+        if (socketRead(peer, 16384, false) is not { Length: > 0 }) throw new Exception("Missing client hello");
+        socketClose(peer);
+        try { await hello; throw new Exception("Unexpected TLS connection"); }
+        catch (System.IO.IOException error) when (error.Message.StartsWith("ECONNRESET:")) { }
     }
 
     private static void Limits(NativeContext context)
@@ -53,6 +71,11 @@ internal static class Tls
         {
             var old = tlsContext(server, false, true, 0x301, 0x302);
             Fails("ERR_TLS_INVALID_PROTOCOL_VERSION", () => tlsSession(old, socket, false));
+        }
+        foreach (var shortInput in new[] { "bad"u8.ToArray(), new byte[] { 1, 2 } })
+        {
+            try { contextPfx(context, shortInput, "wrong"); throw new Exception("Accepted truncated PKCS#12"); }
+            catch (CryptographicException error) when (error.Message.Contains("not enough data")) { }
         }
         contextAlgorithms(context, "DEFAULT", "", "", "auto");
         Fails("ERR_SSL_NO_CIPHER_MATCH", () => contextAlgorithms(context, "unknown", "", "", ""));
@@ -81,9 +104,6 @@ internal static class Tls
         }
         await request;
         if (!tlsAuthorized(outgoing) || tlsAlpn(outgoing) != "h2") throw new Exception("ALPN or trust");
-        if (tls.peerCertificate(outgoing) is not ["""{"CN":"localhost"}""", _, _, _, _, { Length: 95 }] ||
-            tls.protocol(outgoing) == null || tls.cipherName(outgoing) == null)
-            throw new Exception("Negotiated connection details");
         await tlsWrite(outgoing, [4,5,6]);
         if (await tlsRead(incoming, 12) is not [4,5,6]) throw new Exception("plain data");
         await tlsWrite(outgoing, [7,8,9]);

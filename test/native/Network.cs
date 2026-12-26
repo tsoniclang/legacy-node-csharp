@@ -13,6 +13,7 @@ internal static class Network
         if (numericAddress("127.1", 0, 0) != null || numericAddress("010.1.1.1", 0, 0) != null)
             throw new Exception("IPv4 shorthand");
         await Transport();
+        await MissingEndpoint();
         await Reset();
         await Tls.Check();
         Pool.Probe();
@@ -58,6 +59,19 @@ internal static class Network
         Invalid(() => socketMembership(udp, numericAddress("ff02::1", 0, 0)!, null, false));
         socketTTL(udp, 0, true);
         Unix();
+    }
+
+    private static async Task MissingEndpoint()
+    {
+        using var client = socketOpen(0, false);
+        var address = unixAddress("./absent-" + Guid.NewGuid().ToString("N") + ".sock");
+        try
+        {
+            if (!socketStart(client, address)) await socketWritable(client);
+            socketConnected(client);
+            throw new Exception("Connected to absent socket");
+        }
+        catch (IOException error) when (error.Message.StartsWith("ENOENT:")) { }
     }
 
     private static async Task Reset()

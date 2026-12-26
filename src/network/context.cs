@@ -2,6 +2,7 @@ namespace tsonic.node_csharp;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Formats.Asn1;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -111,12 +112,18 @@ public static class network_context
     public static void contextPfx(NativeContext context, ReadOnlySpan<byte> data, string passphrase)
     {
         if (passphrase.Contains('\0')) throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in passphrase");
+        if (!AsnDecoder.TryReadEncodedValue(data, AsnEncodingRules.BER, out _, out _, out _, out _))
+            throw new CryptographicException("ERR_OSSL_ASN1_NOT_ENOUGH_DATA: not enough data");
         var certs = X509CertificateLoader.LoadPkcs12Collection(data, passphrase,
             OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet);
         X509Certificate2? leaf = null;
         foreach (var cert in certs)
             if (cert.HasPrivateKey) { leaf = cert; break; }
-        if (leaf == null) throw new CryptographicException("ERR_TLS_INVALID_CONTEXT: Missing private key");
+        if (leaf == null)
+        {
+            foreach (var cert in certs) cert.Dispose();
+            throw new CryptographicException("ERR_TLS_INVALID_CONTEXT: Missing private key");
+        }
         context.Certificates.Insert(0, leaf);
         foreach (var cert in certs)
             if (cert != leaf) context.Certificates.Add(cert);

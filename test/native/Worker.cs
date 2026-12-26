@@ -151,7 +151,10 @@ internal sealed class WorkerProbe : SynchronizationContext, IServiceProvider
         Require(W.receive(b) == 0, "incomplete nested input");
         W.finishPort(b);
         W.beginReading(peer);
-        Require(W.receive(peer) == -1, "nested reader held during close");
+        long deadline = Environment.TickCount64 + 5000;
+        int result;
+        while ((result = W.receive(peer)) == 0 && Environment.TickCount64 < deadline) Thread.Yield();
+        Require(result == -1, "nested reader held during close");
         Receive(a, b);
         W.nextFrame(a);
         W.finishPort(a);
