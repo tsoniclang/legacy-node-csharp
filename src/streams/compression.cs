@@ -71,7 +71,8 @@ public static unsafe partial class streams_compression
         private readonly bool decode, strict;
         private bool members, detect;
         private readonly CodecInput input = new();
-        private readonly byte[] output;
+        private readonly int chunk;
+        private byte[]? block;
         private readonly byte[]? dictionary;
         private readonly int flushMode, finishMode;
         private bool boundary, padding, disposed = true;
@@ -80,7 +81,7 @@ public static unsafe partial class streams_compression
         {
             if (chunk <= 0 || level < -1 || level > 9 || memory < 1 || memory > 9 || strategy < 0 || strategy > 4 || flush < 0 || flush > 5 || finish < 0 || finish > 5)
                 throw new ArgumentOutOfRangeException(nameof(chunk));
-            this.strict = strict; output = new byte[chunk]; this.dictionary = dictionary; flushMode = flush; finishMode = finish;
+            this.strict = strict; this.chunk = chunk; this.dictionary = dictionary; flushMode = flush; finishMode = finish;
             if (members && (!decode || window < 16 || window > 31)) throw new ArgumentException("Multiple members require a gzip decoder");
             this.decode = decode; this.members = members; detect = decode && window >= 32 && window <= 47;
             IntPtr version = Zlib.Version();
@@ -125,34 +126,53 @@ public static unsafe partial class streams_compression
         internal void Put(byte[] data, bool final)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (detect && data.Length != 0) { members = data[0] == 31; detect = false; }
+            Detect(data);
             if (!padding && (strict || !input.Ended)) input.Begin(data, final);
         }
-        internal byte[]? Next()
+        private void Detect(ReadOnlySpan<byte> data)
+        {
+            if (detect && data.Length != 0) { members = data[0] == 31; detect = false; }
+        }
+
+        // A complete call borrows the same input span for every block.
+        // Only an incremental write needs to retain a managed input array.
+        internal void BeginFinal(ReadOnlySpan<byte> data)
+        {
+            Detect(data);
+            input.Begin([], true);
+        }
+        internal bool Pending => input.Pending;
+        internal int ReadBlock(ReadOnlySpan<byte> data, Span<byte> output)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (input.Failure is not null) throw new InvalidDataException(input.Failure);
-            if (!input.Pending) return null;
-            try { return Pull(); }
+            if (!input.Pending) return 0;
+            try { return Pull(data, output); }
             catch (Exception error) { input.Fail(error.Message); throw; }
             finally { GC.KeepAlive(this); }
         }
-        private byte[]? Pull()
+        internal byte[]? Next()
         {
-            if (boundary && input.Data.Length == 0) { input.Consumed(true); return null; }
+            block ??= GC.AllocateUninitializedArray<byte>(chunk);
+            int count = ReadBlock(input.Data, block);
+            return count == 0 ? null : block.AsSpan(0, count).ToArray();
+        }
+        private int Pull(ReadOnlySpan<byte> data, Span<byte> output)
+        {
+            if (boundary && data.Length == 0) { input.Consumed(true); return 0; }
             while (true)
             {
                 if (boundary)
                 {
-                    if (input.Data[input.Offset] == 0) { padding = true; input.Consumed(true); return null; }
+                    if (data[input.Offset] == 0) { padding = true; input.Consumed(true); return 0; }
                     int reset = Zlib.Reset(stream);
                     if (reset != 0) throw new InvalidDataException("Z_STREAM_ERROR: Cannot reset gzip inflater");
                     boundary = false;
                 }
-                int before = input.Data.Length - input.Offset;
+                int before = data.Length - input.Offset;
                 int status;
                 int mode = input.Final ? finishMode : flushMode;
-                fixed (byte* source = input.Data, target = output)
+                fixed (byte* source = data, target = output)
                 {
                     stream->NextIn = before == 0 ? IntPtr.Zero : (IntPtr)(source + input.Offset);
                     stream->AvailIn = (uint)before;
@@ -178,8 +198,8 @@ public static unsafe partial class streams_compression
                 });
                 else if (stream->AvailIn == 0 && mode != 4 && count < output.Length) input.Consumed(input.Final);
                 else if (consumed == 0 && count == 0) throw new InvalidDataException(strict ? "Incomplete compressed data" : "Z_BUF_ERROR: unexpected end of file");
-                if (count != 0) return output.AsSpan(0, count).ToArray();
-                if (!input.Pending) return null;
+                if (count != 0) return count;
+                if (!input.Pending) return 0;
             }
         }
     }

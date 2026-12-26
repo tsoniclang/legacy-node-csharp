@@ -259,7 +259,7 @@
         ]
     },
     "globals-csharp": {
-        "commit": "6fbc1e88fe8ff67fca687e018d10bd64c01a0558",
+        "commit": "b63638d0b4d17e41f04182ced94e6ac0328a0711",
         "files": [
             "src/crypto/evp.cs",
             "src/crypto/evp_native.cs",

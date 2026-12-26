@@ -39,6 +39,16 @@ internal static class ZlibProbe
         {
             byte[] bytes = Run(encode, data);
             if (!Run(decode, bytes).AsSpan().SequenceEqual(data)) throw new Exception("round trip " + encode);
+            var asyncBytes = await Z.task(new Z.Options(encode, 64, null), data, false, []);
+            if (!asyncBytes.AsSpan().SequenceEqual(bytes)) throw new Exception("task " + encode);
+            var exact = new Z.Options(decode, 64, data.Length);
+            if (!Z.sync(exact, bytes, false, []).AsSpan().SequenceEqual(data)) throw new Exception("limit " + decode);
+            try
+            {
+                Z.sync(new Z.Options(decode, 64, data.Length - 1), bytes, false, []);
+                throw new Exception("accepted excess " + decode);
+            }
+            catch (IOException e) when (e.Message.StartsWith("ERR_BUFFER_TOO_LARGE", StringComparison.Ordinal)) { }
             byte[] compressed = await Stream(encode, data);
             byte[] result = await Stream(decode, compressed);
             if (!result.AsSpan().SequenceEqual(data)) throw new Exception("stream " + encode);

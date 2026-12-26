@@ -77,6 +77,9 @@ The histogram uses the same eleven significant bits as the other targets.
 ## Compression
 
 Use the pinned streams adapter for the zlib formats, CRC and dictionaries.
+Complete calls borrow input until the last block. They reuse one cleared
+scratch block, growing a separate output only when a second block is
+needed. Check maxOutputLength before collecting each block.
 The .NET 11 Brotli and Zstandard encoders and decoders work incrementally
 on bounded blocks. Each asynchronous step transfers the input and codec
 until the host operation completes. The Zstandard decoder resets at a

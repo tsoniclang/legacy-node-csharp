@@ -1,5 +1,6 @@
 namespace tsonic.node_csharp;
 using System;
+using System.Buffers;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -37,11 +38,13 @@ public static class zlib_native
         private byte[]? output;
         public NativeCodec(Options options, bool supplied, byte[] dictionary)
         {
+            codec = Open(options, supplied ? dictionary : null);
+            if (codec is null) filter = new CompressionFilter(options);
+        }
+        internal static streams_compression.NativeCodec? Open(Options options, byte[]? dictionary)
+        {
             if (options.Method is "brotliCompress" or "brotliDecompress" or "zstdCompress" or "zstdDecompress")
-            {
-                filter = new CompressionFilter(options);
-                return;
-            }
+                return null;
             bool read = options.Method is "inflate" or "inflateRaw" or "gunzip" or "unzip";
             int bits = read && options.Method != "inflateRaw" && options.Window.GetValueOrDefault() == 0 ? 0 : Range(options.Window ?? 15, options.Method == "gzip" ? 9 : 8, 15);
             bits = options.Method switch
@@ -51,9 +54,9 @@ public static class zlib_native
                 "deflate" or "inflate" => bits,
                 _ => throw new ArgumentException("ERR_INVALID_ARG_VALUE: The compression method is not supported")
             };
-            codec = new streams_compression.NativeCodec(bits, read, options.Method == "gunzip",
+            return new streams_compression.NativeCodec(bits, read, options.Method == "gunzip",
                 Range(options.Level ?? -1, -1, 9), Range(options.Memory ?? 8, 1, 9), Range(options.Strategy ?? 0, 0, 4), Range(options.Flush ?? 0, 0, 5),
-                Range(options.Finish ?? 4, 0, 5), options.Chunk, supplied ? dictionary : null);
+                Range(options.Finish ?? 4, 0, 5), options.Chunk, dictionary);
         }
         internal void Advance(byte[]? data, bool final)
         {
@@ -73,23 +76,35 @@ public static class zlib_native
     }
     public static byte[] sync(Options options, ReadOnlySpan<byte> data, bool supplied, ReadOnlySpan<byte> dictionary)
     {
-        return Whole(options, data.ToArray(), supplied, dictionary.ToArray());
+        return Whole(options, data, supplied ? dictionary.ToArray() : null);
     }
-    private static byte[] Whole(Options options, byte[] data, bool supplied, byte[] dictionary)
+    private static byte[] Whole(Options options, ReadOnlySpan<byte> data, byte[]? dictionary)
     {
-        using var state = new NativeCodec(options, supplied, dictionary);
-        using var output = new MemoryStream();
-        state.Advance(data, true);
-        while (state.take() is byte[] block)
+        using var codec = NativeCodec.Open(options, dictionary);
+        using var filter = codec is null ? new CompressionFilter(options) : null;
+        if (codec != null) codec.BeginFinal(data);
+        else filter!.BeginFinal();
+        byte[] rented = ArrayPool<byte>.Shared.Rent(options.Chunk);
+        try
         {
-            if (block.LongLength > options.Maximum - output.Length) throw new IOException("ERR_BUFFER_TOO_LARGE: The buffer exceeds maxOutputLength");
-            output.Write(block);
-            state.Advance(null, true);
+            var block = rented.AsSpan(0, options.Chunk);
+            ArrayBufferWriter<byte>? output = null;
+            while (true)
+            {
+                int count = codec != null ? codec.ReadBlock(data, block) : filter!.ReadBlock(data, block);
+                if (count > options.Maximum - (output?.WrittenCount ?? 0))
+                    throw new IOException("ERR_BUFFER_TOO_LARGE: The buffer exceeds maxOutputLength");
+                bool more = codec?.Pending ?? filter!.Pending;
+                if (output is null && !more) return block[..count].ToArray();
+                output ??= new();
+                output.Write(block[..count]);
+                if (!more) return output.WrittenSpan.ToArray();
+            }
         }
-        return output.Length == output.Capacity ? output.GetBuffer() : output.ToArray();
+        finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
     }
     public static Task<byte[]> task(Options options, byte[] data, bool supplied, byte[] dictionary) =>
-        Task.Run(() => { using (options) return Whole(options, data, supplied, dictionary); });
+        Task.Run(() => { using (options) return Whole(options, data, supplied ? dictionary : null); });
     public static async Task<NativeCodec> step(NativeCodec state, byte[]? data, bool final)
     {
         try { await Task.Run(() => state.Advance(data, final)); return state; }

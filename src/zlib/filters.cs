@@ -13,7 +13,8 @@ internal sealed class CompressionFilter : IDisposable
     private readonly ZstandardDecoder? zstdDecoder;
     private readonly bool decode, zstd;
     private readonly CodecInput input = new();
-    private readonly byte[] block;
+    private readonly int chunk;
+    private byte[]? buffer;
     private bool boundary, disposed;
     private byte[] prefix = [];
 
@@ -21,7 +22,7 @@ internal sealed class CompressionFilter : IDisposable
     {
         decode = options.Method.EndsWith("Decompress", StringComparison.Ordinal);
         zstd = options.Method.StartsWith("zstd", StringComparison.Ordinal);
-        block = new byte[options.Chunk];
+        chunk = options.Chunk;
         if (zstd)
         {
             if (decode) zstdDecoder = new ZstandardDecoder();
@@ -48,7 +49,7 @@ internal sealed class CompressionFilter : IDisposable
         input.Begin(data, final);
     }
 
-    private OperationStatus Process(ReadOnlySpan<byte> source, out int read, out int written)
+    private OperationStatus Process(ReadOnlySpan<byte> source, Span<byte> block, out int read, out int written)
     {
         if (zstd)
             return decode
@@ -59,9 +60,8 @@ internal sealed class CompressionFilter : IDisposable
             : brotliEncoder.Compress(source, block, out read, out written, input.Final);
     }
 
-    private bool BeginFrame()
+    private bool BeginFrame(ReadOnlySpan<byte> remaining)
     {
-        var remaining = input.Data.AsSpan(input.Offset);
         if (remaining.Length < 4)
         {
             if (!input.Final) prefix = remaining.ToArray();
@@ -81,18 +81,27 @@ internal sealed class CompressionFilter : IDisposable
 
     internal byte[]? Next()
     {
+        buffer ??= GC.AllocateUninitializedArray<byte>(chunk);
+        int count = ReadBlock(input.Data, buffer);
+        return count == 0 ? null : buffer.AsSpan(0, count).ToArray();
+    }
+
+    internal void BeginFinal() => input.Begin([], true);
+    internal bool Pending => input.Pending;
+    internal int ReadBlock(ReadOnlySpan<byte> data, Span<byte> block)
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         while (input.Pending)
         {
-            if (boundary && !BeginFrame()) return null;
-            var status = Process(input.Data.AsSpan(input.Offset), out int read, out int written);
+            if (boundary && !BeginFrame(data[input.Offset..])) return 0;
+            var status = Process(data[input.Offset..], block, out int read, out int written);
             input.Offset += read;
             if (status == OperationStatus.InvalidData)
                 throw new InvalidDataException(zstd ? "ZSTD_error: invalid data" : "Invalid Brotli data");
             if (status == OperationStatus.Done)
             {
                 boundary = zstd && decode;
-                if (decode && !zstd || input.Offset == input.Data.Length) input.Consumed(input.Final || decode && !zstd);
+                if (decode && !zstd || input.Offset == data.Length) input.Consumed(input.Final || decode && !zstd);
                 else if (!boundary) throw new InvalidDataException("Unexpected bytes after compressed data");
             }
             else if (status == OperationStatus.NeedMoreData)
@@ -100,10 +109,10 @@ internal sealed class CompressionFilter : IDisposable
                 if (input.Final) throw new InvalidDataException("Z_BUF_ERROR: unexpected end of file");
                 input.Consumed(false);
             }
-            if (written != 0) return block.AsSpan(0, written).ToArray();
+            if (written != 0) return written;
             if (input.Pending && read == 0) throw new InvalidDataException("Codec made no progress");
         }
-        return null;
+        return 0;
     }
 
     public void Dispose()
