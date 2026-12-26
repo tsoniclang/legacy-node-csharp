@@ -106,6 +106,9 @@ public static unsafe partial class @fs
         int code = error switch
         {
             FileNotFoundException or DirectoryNotFoundException => 2,
+            UnauthorizedAccessException { InnerException: System.ComponentModel.Win32Exception inner }
+                when inner.NativeErrorCode is > 0 and <= 255 => inner.NativeErrorCode,
+            UnauthorizedAccessException { InnerException: { HResult: > 0 and <= 255 } cause } => cause.HResult,
             UnauthorizedAccessException => 13,
             PathTooLongException => OperatingSystem.IsMacOS() ? 63 : 36,
             IOException e when (e.HResult & 0xffff) is 80 or 183 => 17,
@@ -113,7 +116,7 @@ public static unsafe partial class @fs
             IOException e when (e.HResult & 0xffff) == 2 => 2,
             _ => 5
         };
-        if (error is UnauthorizedAccessException)
+        if (error is UnauthorizedAccessException && code == 13)
         {
             try { if ((statNumbers(path, true)[0] & 0xf000) == 0x4000) code = 21; }
             catch (IOException) { }
@@ -140,36 +143,28 @@ public static unsafe partial class @fs
 
     public static void copyContents(string source, string target) => CopyFileBytes(source, target, false);
 
-    [LibraryImport(libc, SetLastError = true)]
-    private static partial int futimens(Microsoft.Win32.SafeHandles.SafeFileHandle handle, long* times);
-
     private static void CopyFileBytes(string source, string target, bool preserveTimes)
     {
         string current = source;
         Span<long> times = stackalloc long[4];
         try
         {
-            using var input = new FileStream(PathArg(source), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var sourceInfo = fs_handle.Inspect(input.SafeFileHandle, times);
-            current = target;
-            var options = new FileStreamOptions
-            {
-                Mode = FileMode.OpenOrCreate, Access = FileAccess.Write,
-                Share = FileShare.ReadWrite | FileShare.Delete
-            };
-            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = (UnixFileMode)(sourceInfo.Stats[0] & 0xfff);
-            using var output = new FileStream(PathArg(target), options);
-            var targetInfo = @fs_handle.Inspect(output.SafeFileHandle);
-            if (sourceInfo.Device == targetInfo.Device && sourceInfo.Inode == targetInfo.Inode)
-                throw HostError.Failure(22, target);
-            output.SetLength(0);
-            input.CopyTo(output);
-            output.Flush();
+            FileIdentity origin = Identity(source, true);
             if (preserveTimes)
             {
-                fixed (long* p = times)
-                    if (futimens(output.SafeFileHandle, p) != 0) throw Failure(target, Marshal.GetLastPInvokeError());
+                using var input = File.OpenHandle(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                fs_handle.Inspect(input, times);
             }
+            current = target;
+            try
+            {
+                if (Identity(target, true) == origin) return;
+            }
+            catch (IOException missing) when (missing.HResult == 2) { }
+            File.Copy(source, target, true);
+            int cwd = OperatingSystem.IsMacOS() ? -2 : -100;
+            fixed (long* values = times)
+                CheckResult(utimensat(cwd, target, preserveTimes ? values : null, 0), target);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Translate(e, current); }
     }

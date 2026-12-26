@@ -50,7 +50,12 @@ public static partial class @process
         return usage;
     }
     private static long Micros(TimeValue t) => checked(t.Seconds * 1000000 + t.Microseconds);
-    public static long monotonicTime() => checked((long)((decimal)Stopwatch.GetTimestamp() * 1000000000 / Stopwatch.Frequency));
+    static @process()
+    {
+        if (Stopwatch.Frequency != 1_000_000_000)
+            throw new PlatformNotSupportedException("Process timing requires a nanosecond clock");
+    }
+    public static long monotonicTime() => Stopwatch.GetTimestamp();
     public static long[] cpuNumbers(bool thread)
     {
         if (thread && OperatingSystem.IsMacOS()) return MacThreadCpu();
@@ -64,17 +69,26 @@ public static partial class @process
             u.Shared, u.Data, u.Stack, u.Minor, u.Major, u.Swap, u.Input, u.Output, u.Sent, u.Received,
             u.Signals, u.Voluntary, u.Involuntary];
     }
-    public static double processAge()
+    private static class Metrics
     {
-        using var process = Process.GetCurrentProcess();
-        return Math.Max(0, (DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalSeconds);
+        internal static readonly Process Current = Process.GetCurrentProcess();
+        internal static readonly double InitialAge =
+            Math.Max(0, (DateTime.UtcNow - Current.StartTime.ToUniversalTime()).TotalSeconds);
+        internal static readonly long Origin = Stopwatch.GetTimestamp();
     }
+    public static double processAge() => Metrics.InitialAge + Stopwatch.GetElapsedTime(Metrics.Origin).TotalSeconds;
+
     public static long[] memoryNumbers()
     {
-        using var process = Process.GetCurrentProcess();
+        long rss;
+        lock (Metrics.Current)
+        {
+            Metrics.Current.Refresh();
+            rss = Metrics.Current.WorkingSet64;
+        }
         var info = GC.GetGCMemoryInfo();
         long allocated = GC.GetTotalMemory(false);
-        return [process.WorkingSet64, Math.Max(info.TotalCommittedBytes, allocated), allocated, 0, 0];
+        return [rss, Math.Max(info.TotalCommittedBytes, allocated), allocated, 0, 0];
     }
     private static long? Cgroup(string name)
     {

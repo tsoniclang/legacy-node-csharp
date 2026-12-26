@@ -30,22 +30,22 @@ One FileStream owns each open file. Positioned I/O uses RandomAccess. Close reje
 
 A stream adoption owns its file only when requested. Standard descriptors stay open. Reads honor inclusive ranges. Cancellation at loop shutdown releases an opened descriptor even when the program has yet to adopt it.
 
-Both copy operations transfer bytes between distinct open files. Capture source times before reading and use futimens on the still-open destination only for preserveTimestamps. Append handles use write with O_APPEND, including when supplied with a position. Directory pages and simple lists share one sort over the original UTF-8 names.
+Use File.Copy after checking device and inode. copyFile succeeds on an alias of the source. cp rejects the same entry. Use utimensat with the original times for preserveTimestamps and the current time otherwise. Append handles use write with O_APPEND, including when supplied with a position. Directory pages and simple lists share one sort over the original UTF-8 names.
 
 ## Event delivery
 
 One registry belongs to the program loop. It holds the listener during a call and releases it after removal and return. A dispatch snapshots registration order and skips removed entries. PosixSignalRegistration only posts a notification to the program loop. The last removal unregisters the signal and wakes the pending read. The runtime invokes the program exit and failure hooks. Flush queued warnings before beforeExit and restore terminal attributes at exit.
 
-Wait for standard input or output together with an interrupt pipe. Closing the write end wakes the wait on pause, close or program termination. Interrupted system calls retry without periodic polling.
+Start one poll thread and one interrupt pipe on the first descriptor wait of each program. Append requests under the waiter lock and coalesce wakeups into one byte. Only the waiter retires subscriptions and releases retained handles after poll returns. Program termination wakes the thread and cancels remaining waits. Interrupted system calls retry with the original deadlines.
 
 ## Process and operating system
 
-Use one account lookup for process and OS. Read Linux CPU affinity for available parallelism. On Darwin use Mach thread and VM counters and release the returned ports and processor information. The two heap figures describe the managed heap because the .NET allocator owns Tsonic objects. An immutable page carries CPU and network arrays across the provider boundary without resizing borrowed lists.
+Use one account lookup for process and OS. Read Linux CPU affinity for available parallelism. On Darwin use Mach thread and VM counters and release the returned ports and processor information. Process uptime advances from a single sample of the process start time on a nanosecond monotonic clock. Only the main thread sets the host exit code. The two heap figures describe the managed heap because the .NET allocator owns Tsonic objects. An immutable page carries CPU and network arrays across the provider boundary without resizing borrowed lists.
 
 ## Network modules
 
 Socket addresses and connection retries use the portable net and dgram modules. The TLS provider reads the host certificate fields in encoded order, preserving repeated attributes. SNI selection runs on the dispatcher. A server with an ALPN callback fails at construction because SslStream cannot return the peer list to that callback. HTTP and HTTPS use the shared Tsonic framing, pooling and timeout logic on these sockets. Each agent closes its active sockets in reverse registration order and increments its generation on destruction.
 
-DNS records come from c-ares. Each query snapshots its server and bind settings and owns one channel. A worker waits for its descriptors, timeout or interrupt together and destroys the channel before publishing completion. Only an independent DNS record survives for the program to read. Cancellation wakes the descriptor wait and the portable waiter.
+DNS records come from c-ares. Each query snapshots its server and bind settings and owns one channel. The program waiter monitors its sockets and deadline. The asynchronous pump destroys the channel before publishing completion, even during dispatcher shutdown. Only an independent DNS record survives for the program to read. Cancellation wakes the descriptor wait and the portable waiter.
 
 HTTP/2 uses LibraryImport for nghttp2 1.69 or later. A SafeHandle releases the session before freeing the callback context. Frame callbacks copy names, values and bodies while they are valid and only enqueue events. The portable driver controls stream credit. Connection credit is returned after processing input. A submitted body stays rooted until its last chunk or stream close.

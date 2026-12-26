@@ -10,7 +10,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-public static unsafe class @dns_native
+public static unsafe partial class @dns_native
 {
     private static class Library
     {
@@ -134,7 +134,7 @@ public static unsafe class @dns_native
         foreach (byte v in b) result.Append(digits[v & 15]).Append('.').Append(digits[v >> 4]).Append('.');
         return result.Append("ip6.arpa").ToString();
     }
-    // Only the worker calls c-ares while a request is in flight. The GCHandle
+    // Only the pump calls c-ares while a request is in flight. The GCHandle
     // remains rooted through ares_destroy, including any destruction callback.
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void Interest(nint context, int fd, int read, int write)
@@ -159,32 +159,13 @@ public static unsafe class @dns_native
         if (query.Answer == 0) query.Status = 15;
     }
 
-    private static void Pump(Query q, nint channel, CancellationToken stop)
+    private static int NextTimeout(nint channel)
     {
-        using var ending = stop.UnsafeRegister(static state => ((DescriptorWait)state!).Wake(), q.Interrupt);
         long* interval = stackalloc long[2];
-        while (!q.Cancelled && !stop.IsCancellationRequested && q.Status < 0 && q.Failure == null)
-        {
-            interval[0] = interval[1] = 0;
-            if (DnsCares.Timeout(channel, 0, interval) == 0)
-                throw new InvalidOperationException("EBADRESP: No pending DNS request");
-            int timeout = (int)Math.Clamp(interval[0] * 1000 + (interval[1] + 999) / 1000, 0, int.MaxValue);
-            var interests = new DescriptorWait.Interest[q.Sockets.Count + 1];
-            int index = 0;
-            foreach (var (fd, events) in q.Sockets)
-                interests[index++] = new() { Fd = fd, Events = events };
-            q.Interrupt.Wait(interests, timeout);
-            if (q.Cancelled || stop.IsCancellationRequested) break;
-            int input = -1, output = -1;
-            foreach (var item in interests.AsSpan(0, index))
-            {
-                if (item.Returned == 0) continue;
-                if ((item.Events & 1) != 0 && (item.Returned & ~4) != 0) input = item.Fd;
-                if ((item.Events & 4) != 0 && (item.Returned & ~1) != 0) output = item.Fd;
-                break;
-            }
-            DnsCares.Process(channel, input, output);
-        }
+        interval[0] = interval[1] = 0;
+        if (DnsCares.Timeout(channel, 0, interval) == 0)
+            throw new InvalidOperationException("EBADRESP: No pending DNS request");
+        return (int)Math.Clamp(interval[0] * 1000 + (interval[1] + 999) / 1000, 0, int.MaxValue);
     }
 
     public static Query beginQuery(ResolverRef resolver, string name, int kind)
@@ -203,24 +184,13 @@ public static unsafe class @dns_native
                 Check(DnsCares.Query(owner.Pointer, text, 1, kind == 0 ? 12 : kind, &Done, context, null));
             resolver.Active.RemoveAll(x => !x.TryGetTarget(out var item) || item.Work.IsCompleted);
             resolver.Active.Add(new(q));
-            q.Work = Task.Run(() =>
-            {
-                try { Pump(q, owner.Pointer, stop); }
-                catch (Exception failure) { q.Failure = failure; }
-                finally
-                {
-                    owner.Dispose();
-                    handle.Free();
-                    q.Interrupt.Dispose();
-                }
-            });
+            q.Work = Pump(q, owner, handle, stop);
             return q;
         }
         catch
         {
             owner?.Dispose();
             handle.Free();
-            q.Interrupt.Dispose();
             throw;
         }
     }

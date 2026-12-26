@@ -1,5 +1,4 @@
 using System.Threading.Tasks;
-using Microsoft.Win32.SafeHandles;
 
 public static partial class stream_native
 {
@@ -10,35 +9,14 @@ public static partial class stream_native
         if (ended(port)) return;
         int fd = port.State.Descriptor ?? throw Closed();
         if (DescriptorWait.Ready(fd, events)) return;
-        SafeFileHandle? handle = port.State.OwnedFd;
-        bool retained = false;
         var wake = new DescriptorWait();
         var waits = port.State.Waits ??= [];
         waits.Add(wake);
         try
         {
-            handle?.DangerousAddRef(ref retained);
-            await Task.Run(() =>
-            {
-                try
-                {
-                    using (wake)
-                    using (ending.UnsafeRegister(static item => ((DescriptorWait)item!).Wake(), wake))
-                        wake.Wait(fd, events);
-                }
-                finally
-                {
-                    if (retained) handle!.DangerousRelease();
-                    retained = false;
-                }
-            });
+            await wake.WaitAsync(fd, events, port.State.OwnedFd);
             ending.ThrowIfCancellationRequested();
         }
-        finally
-        {
-            waits.Remove(wake);
-            wake.Dispose();
-            if (retained) handle!.DangerousRelease();
-        }
+        finally { waits.Remove(wake); }
     }
 }

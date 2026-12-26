@@ -22,10 +22,11 @@ public static partial class @process
         return [Environment.ProcessPath ?? args[0], .. args];
     }
     public static int? programStatus() => status;
+    internal static int EndingStatus => onFirstThread() ? Environment.ExitCode : status ?? 0;
     public static void setProgramStatus(int? code)
     {
         status = code;
-        Environment.ExitCode = code ?? 0;
+        if (onFirstThread()) Environment.ExitCode = code ?? 0;
     }
     public static int processNumber() => Environment.ProcessId;
     public static int parentNumber() => getppid();

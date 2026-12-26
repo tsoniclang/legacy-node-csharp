@@ -12,6 +12,15 @@ internal sealed class Standard : System.Threading.SynchronizationContext, IServi
         var path = Path.Join(".temp", "stream-" + Guid.NewGuid().ToString("N"));
         ConsoleProbe.Check();
         ProcessProbe.Check();
+        int original = Environment.ExitCode;
+        var thread = new System.Threading.Thread(() =>
+        {
+            process.setProgramStatus(17);
+            if (process.programStatus() != 17) throw new Exception("worker exit");
+        });
+        thread.Start();
+        thread.Join();
+        if (Environment.ExitCode != original) throw new Exception("process code changed by worker");
         ProcessStreamProbe.Check();
         ProcessMetricsProbe.Check();
         ProcessTitleProbe.Check();

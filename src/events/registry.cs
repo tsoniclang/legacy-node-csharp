@@ -45,12 +45,12 @@ public static partial class events_registry
         private void Before()
         {
             events_warning.Flush(this);
-            Numbers(new(Kind.Ending, Flag: true), Environment.ExitCode);
+            Numbers(new(Kind.Ending, Flag: true), @process.EndingStatus);
         }
 
         private void Exit()
         {
-            try { Numbers(new(Kind.Ending), Environment.ExitCode); }
+            try { Numbers(new(Kind.Ending), @process.EndingStatus); }
             finally { Restore(this); }
         }
 

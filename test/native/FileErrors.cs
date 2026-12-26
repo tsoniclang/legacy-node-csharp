@@ -20,6 +20,11 @@ internal static class FileErrors
             fs.writeText(file, "a", false);
             DateTime then = DateTime.UnixEpoch.AddDays(2020);
             File.SetLastWriteTimeUtc(file, then);
+            fs.makeHardLink(file, file + ".hard");
+            fs.makeLink("a", file + ".link");
+            foreach (string name in new[] { file, file + ".hard", file + ".link" }) fs.copyContents(file, name);
+            if (File.GetLastWriteTimeUtc(file) != then || fs.readText(file, "utf8") != "a")
+                throw new Exception("copy onto same file");
             fs.copyContents(file, file + ".copy");
             if (File.GetLastWriteTimeUtc(file + ".copy") == then) throw new Exception("copy kept mtime");
             var policy = new fs_copy.CopyPolicy(false, true, false, true, new fs_copy.CopyLinks(false, false));
