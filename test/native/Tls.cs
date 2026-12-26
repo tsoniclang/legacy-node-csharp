@@ -80,6 +80,9 @@ internal static class Tls
         }
         await request;
         if (!tlsAuthorized(outgoing) || tlsAlpn(outgoing) != "h2") throw new Exception("ALPN or trust");
+        if (tls.peerCertificate(outgoing) is not ["""{"CN":"localhost"}""", _, _, _, _, { Length: 95 }] ||
+            tls.protocol(outgoing) == null || tls.cipherName(outgoing) == null)
+            throw new Exception("Negotiated connection details");
         await tlsWrite(outgoing, [4,5,6]);
         if (await tlsRead(incoming, 12) is not [4,5,6]) throw new Exception("plain data");
         await tlsWrite(outgoing, [7,8,9]);

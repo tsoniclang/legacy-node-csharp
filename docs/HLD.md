@@ -41,3 +41,11 @@ Wait for standard input or output together with an interrupt pipe. Closing the w
 ## Process and operating system
 
 Use one account lookup for process and OS. Read Linux CPU affinity for available parallelism. On Darwin use Mach thread and VM counters and release the returned ports and processor information. The two heap figures describe the managed heap because the .NET allocator owns Tsonic objects. An immutable page carries CPU and network arrays across the provider boundary without resizing borrowed lists.
+
+## Network modules
+
+Socket addresses and connection retries use the portable net and dgram modules. The TLS provider reads the host certificate fields in encoded order, preserving repeated attributes. SNI selection runs on the dispatcher. A server with an ALPN callback fails at construction because SslStream cannot return the peer list to that callback. HTTP and HTTPS use the shared Tsonic framing, pooling and timeout logic on these sockets. Each agent closes its active sockets in reverse registration order and increments its generation on destruction.
+
+DNS records come from c-ares. Each query snapshots its server and bind settings and owns one channel. A worker waits for its descriptors, timeout or interrupt together and destroys the channel before publishing completion. Only an independent DNS record survives for the program to read. Cancellation wakes the descriptor wait and the portable waiter.
+
+HTTP/2 uses LibraryImport for nghttp2 1.69 or later. A SafeHandle releases the session before freeing the callback context. Frame callbacks copy names, values and bodies while they are valid and only enqueue events. The portable driver controls stream credit. Connection credit is returned after processing input. A submitted body stays rooted until its last chunk or stream close.
