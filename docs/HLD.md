@@ -61,3 +61,15 @@ Ship c-ares and nghttp2 1.69 or later with the npm package for Linux x64 and mac
 The provider project selects runtimes/<rid>/native assets and copies them beside the program on build and publish, including NativeAOT. Resolve a bundled asset only there on first use and report the operation and file if absent. Users need no separate DNS or HTTP/2 installation.
 
 Use the kernel cursor for sequential I/O, including reads after append. RandomAccess handles explicit positions on regular files. Use pread and pwrite on pipes to retain ESPIPE for a supplied offset. A missing start with an end limit still uses the shared cursor. Retrying the first read after open is part of the stream wait condition. Linux file watches use inotify on the selected inode because watching the parent by name follows a replacement. Drain accepted changes before reporting a watch error.
+
+## Terminal and performance
+
+Legacy text decoding uses the shared host ICU installation and its converter API to preserve the same supported labels and invalid-sequence behavior as Mojo. The readline editor uses .NET strings and Rune values for scalar editing, and libc wcwidth with a private locale for terminal columns. Closing the editor releases the locale.
+
+Readline shares the incremental UTF-8 decoder with string_decoder. A file
+stream releases its automatic handle before waking a waiter on failure.
+A caller using manual close retains the handle and sees the same stored error.
+
+The first utilization sample records the dispatcher idle counter and
+monotonic time for that program. A repeating program timer samples delay.
+The histogram uses the same eleven significant bits as the other targets.

@@ -88,7 +88,11 @@ public static partial class stream_native
     }
     public static void failedFile(Adoption port, string error)
     {
-        var s = port.State; s.Path = null; s.Error = error; Notify(s);
+        var s = port.State;
+        s.Path = null;
+        s.Error = error;
+        if (s.Auto) { s.File?.closeQuietly(); s.File = null; }
+        Notify(s);
     }
     private static async Task Until(NativeStream s, Func<NativeStream, bool> ready)
     {
