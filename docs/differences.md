@@ -12,3 +12,5 @@ The TLS implementation uses SslStream and the platform certificate store. The fo
 | getCiphers() | SslStream exposes the negotiated suite and has no query for all enabled suites. |
 
 Sessions use TLS 1.2 or 1.3 within the requested range. The host supplies the default cipher and curve policies. A server requesting client certificates performs a full handshake on reconnect.
+
+Node crypto uses OpenSSL 3 for scrypt, extended digest names, algorithm lists, extra key types and incremental cipher modes. These operations need libcrypto.so.3 on Linux or libcrypto.3.dylib on macOS. Authenticated decryption returns its bytes at finalization so a failed check releases no plaintext.

@@ -49,3 +49,13 @@ Socket addresses and connection retries use the portable net and dgram modules. 
 DNS records come from c-ares. Each query snapshots its server and bind settings and owns one channel. The program waiter monitors its sockets and deadline. The asynchronous pump destroys the channel before publishing completion, even during dispatcher shutdown. Only an independent DNS record survives for the program to read. Cancellation wakes the descriptor wait and the portable waiter.
 
 HTTP/2 uses LibraryImport for nghttp2 1.69 or later. A SafeHandle releases the session before freeing the callback context. Frame callbacks copy names, values and bodies while they are valid and only enqueue events. The portable driver controls stream credit. Connection credit is returned after processing input. A submitted body stays rooted until its last chunk or stream close.
+
+## Crypto
+
+Share the OpenSSL entry points and key ownership code with globals. The selected algorithm determines the provider before any operation. Use IncrementalHash for the .NET digests and HMAC, managed key and agreement APIs for RSA and named EC keys and the host random source. Use OpenSSL 3 for algorithm enumeration, other digests, scrypt, key types outside these APIs and incremental modes that require the Node combination of padding, AAD, tag and finalization. Hold authenticated decryption output until finalization verifies the tag. A finished handle cannot accept more input.
+
+## Native dependencies
+
+Ship c-ares and nghttp2 1.69 or later with the npm package for Linux x64 and macOS arm64. Ship OpenSSL 3 libcrypto for macOS arm64 with both library packages. Linux uses the system libcrypto.so.3. The package build verifies pinned source hashes, builds the shared libraries and includes the upstream licences. A security release of OpenSSL requires a new release of both packages.
+
+The provider project selects runtimes/<rid>/native assets and copies them beside the program on build and publish, including NativeAOT. Resolve a bundled asset only there on first use and report the operation and file if absent. Users need no separate DNS or HTTP/2 installation.
