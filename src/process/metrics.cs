@@ -103,5 +103,5 @@ public static partial class @process
         return bound;
     }
     public static long memoryLimit() { long n = Bound(false); return n == long.MaxValue ? 0 : n; }
-    public static long availableBytes() => Math.Min(Bound(true), os.freeMemory());
+    public static long availableBytes() => Math.Min(Bound(true), os.AvailableMemory());
 }

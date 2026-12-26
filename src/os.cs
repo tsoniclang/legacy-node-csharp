@@ -77,10 +77,10 @@ public static unsafe partial class @os
         if (sysinfo(out var info) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "sysinfo");
         return checked((long)((free ? info.Free : info.Total) * info.Unit));
     }
-    public static long totalMemory() => OperatingSystem.IsLinux() ? LinuxMemory(false) : MacMemory(false);
+    public static long totalMemory() => OperatingSystem.IsLinux() ? LinuxMemory(false) : MacTotal();
     public static long freeMemory()
     {
-        if (!OperatingSystem.IsLinux()) return MacMemory(true);
+        if (!OperatingSystem.IsLinux()) return MacPages(false);
         try
         {
             foreach (string line in File.ReadLines("/proc/meminfo"))
@@ -99,21 +99,33 @@ public static unsafe partial class @os
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int sysctlbyname(string name, void* value, nuint* length, nint next, nuint size);
     [LibraryImport("libc")] private static partial uint mach_host_self();
-    [LibraryImport("libc")] private static partial int host_statistics64(uint host, int flavor, uint* data, uint* count);
+    [LibraryImport("libc")] private static partial int host_statistics(uint host, int flavor, uint* data, uint* count);
     [LibraryImport("libc")] private static partial int mach_port_deallocate(uint task, uint port);
     [LibraryImport("libc")] private static partial int getpagesize();
-    private static long MacMemory(bool free)
+    private static long MacTotal()
     {
-        if (!free) { ulong mem = 0; nuint n = 8; if (sysctlbyname("hw.memsize", &mem, &n, 0, 0) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "sysctlbyname"); return checked((long)mem); }
+        ulong mem = 0;
+        nuint n = sizeof(ulong);
+        if (sysctlbyname("hw.memsize", &mem, &n, 0, 0) != 0)
+            throw HostError.Failure(Marshal.GetLastPInvokeError(), "sysctlbyname");
+        return checked((long)mem);
+    }
+    internal static long AvailableMemory() => OperatingSystem.IsMacOS() ? MacPages(true) : freeMemory();
+    private static long MacPages(bool available)
+    {
         uint task = process.MachTask.Value;
         uint host = mach_host_self();
-        uint* data = stackalloc uint[64];
-        uint count = 64;
+        // HOST_VM_INFO returns vm_statistics_data_t in 32-bit words.
+        const int hostVmInfo = 2, free = 0, inactive = 2, purgeable = 12;
+        uint count = 15;
+        uint* data = stackalloc uint[(int)count];
         int status;
-        try { status = host_statistics64(host, 4, data, &count); }
+        try { status = host_statistics(host, hostVmInfo, data, &count); }
         finally { _ = mach_port_deallocate(task, host); }
-        if (status != 0 || count < 4) throw new IOException("host_statistics64 failed");
-        return checked(((long)data[0] + data[2]) * getpagesize());
+        if (status != 0 || count <= purgeable) throw new IOException("host_statistics failed");
+        long pages = data[free];
+        if (available) pages += (long)data[inactive] + data[purgeable];
+        return checked(pages * getpagesize());
     }
     public sealed class NetworkRow : IDisposable
     {
