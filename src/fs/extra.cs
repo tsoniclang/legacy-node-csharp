@@ -44,9 +44,11 @@ public static unsafe partial class @fs
         }
         throw new IOException("Symbolic link target is too long");
     }
-    public static void removeFolder(string path) => Directory.Delete(PathArg(path));
+    public static void removeFolder(string path)
+    { if (rmdir(PathArg(path)) != 0) throw Failure(path, Marshal.GetLastPInvokeError()); }
     public static void truncateFile(string path, long length)
-    { using var file = new FileStream(PathArg(path), FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); file.SetLength(length); }
+    { try { using var file = new FileStream(PathArg(path), FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); file.SetLength(length); }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Translate(e, path); } }
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int statfs(string path, ulong* data);
     [LibraryImport("libc", SetLastError = true)]

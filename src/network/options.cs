@@ -5,22 +5,30 @@ using static network_address;
 
 public static partial class network_socket
 {
-    public static void socketReuse(NativeSocket sock, bool reusePort)
+    private static void Option(Action apply)
+    {
+        try { apply(); }
+        catch (SocketException error) { throw HostError.Socket(error); }
+        catch (ArgumentException) { throw HostError.Failure(22, "setsockopt"); }
+        catch (OverflowException) { throw HostError.Failure(22, "setsockopt"); }
+    }
+
+    public static void socketReuse(NativeSocket sock, bool reusePort) => Option(() =>
     {
         bool mac = OperatingSystem.IsMacOS();
         int level = mac ? 0xffff : 1;
         // .NET maps ReuseAddress onto both flags on Unix. They are distinct here.
         sock.Raw.SetRawSocketOption(level, mac ? 4 : 2, BitConverter.GetBytes(1));
         if (reusePort) sock.Raw.SetRawSocketOption(level, mac ? 0x200 : 15, BitConverter.GetBytes(1));
-    }
+    });
 
-    public static void socketOnlyV6(NativeSocket sock, bool enabled) => sock.Raw.DualMode = !enabled;
-    public static void socketNoDelay(NativeSocket sock, bool enabled)
+    public static void socketOnlyV6(NativeSocket sock, bool enabled) => Option(() => sock.Raw.DualMode = !enabled);
+    public static void socketNoDelay(NativeSocket sock, bool enabled) => Option(() =>
     {
         if (sock.Raw.AddressFamily != AddressFamily.Unix) sock.Raw.NoDelay = enabled;
-    }
+    });
 
-    public static void socketKeepAlive(NativeSocket sock, bool enabled, uint milliseconds)
+    public static void socketKeepAlive(NativeSocket sock, bool enabled, uint milliseconds) => Option(() =>
     {
         var socket = sock.Raw;
         socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, enabled);
@@ -28,40 +36,47 @@ public static partial class network_socket
         socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, (int)(milliseconds / 1000));
         socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 1);
         socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 10);
-    }
+    });
 
-    public static void socketReset(NativeSocket sock) => sock.Raw.LingerState = new(true, 0);
-    public static void socketSetBuffer(NativeSocket sock, bool send, uint size)
+    public static void socketReset(NativeSocket sock) => Option(() => sock.Raw.LingerState = new(true, 0));
+    public static void socketSetBuffer(NativeSocket sock, bool send, uint size) => Option(() =>
     {
         if (send) sock.Raw.SendBufferSize = checked((int)size);
         else sock.Raw.ReceiveBufferSize = checked((int)size);
+    });
+
+    public static uint socketGetBuffer(NativeSocket sock, bool send)
+    {
+        try { return (uint)(send ? sock.Raw.SendBufferSize : sock.Raw.ReceiveBufferSize); }
+        catch (SocketException error) { throw HostError.Socket(error); }
     }
 
-    public static uint socketGetBuffer(NativeSocket sock, bool send) =>
-        (uint)(send ? sock.Raw.SendBufferSize : sock.Raw.ReceiveBufferSize);
-
-    public static void socketTTL(NativeSocket sock, uint ttl, bool multicast)
+    public static void socketTTL(NativeSocket sock, uint ttl, bool multicast) => Option(() =>
     {
+        if (ttl > 255 || !multicast && ttl == 0) throw HostError.Failure(22, "setsockopt");
         if (!multicast) sock.Raw.Ttl = checked((short)ttl);
         else sock.Raw.SetSocketOption(sock.Raw.AddressFamily == AddressFamily.InterNetworkV6 ?
             SocketOptionLevel.IPv6 : SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, checked((int)ttl));
-    }
+    });
 
-    public static void socketFlag(NativeSocket sock, bool broadcast, bool enabled)
+    public static void socketFlag(NativeSocket sock, bool broadcast, bool enabled) => Option(() =>
     {
         if (broadcast) sock.Raw.EnableBroadcast = enabled;
         else sock.Raw.MulticastLoopback = enabled;
-    }
+    });
 
-    public static void socketMembership(NativeSocket sock, NativeAddress group, NativeAddress? local, bool add)
+    public static void socketMembership(NativeSocket sock, NativeAddress group, NativeAddress? local, bool add) => Option(() =>
     {
+        if (group.Ip.AddressFamily != sock.Raw.AddressFamily ||
+            (local != null && local.Ip.AddressFamily != sock.Raw.AddressFamily))
+            throw HostError.Failure(22, "setsockopt");
         var option = add ? SocketOptionName.AddMembership : SocketOptionName.DropMembership;
         if (addressFamily(group) == 4)
             sock.Raw.SetSocketOption(SocketOptionLevel.IP, option,
                 new MulticastOption(group.Ip, local?.Ip ?? IPAddress.Any));
         else sock.Raw.SetSocketOption(SocketOptionLevel.IPv6, option,
             new IPv6MulticastOption(group.Ip, (local ?? group).Ip.ScopeId));
-    }
+    });
 
     public sealed class NativePacket
     {

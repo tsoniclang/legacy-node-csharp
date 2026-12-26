@@ -43,6 +43,9 @@ public static unsafe partial class @fs
     {
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(40)] public long Length;
+        [FieldOffset(32)] public ulong Inode;
+        [FieldOffset(136)] public uint DeviceMajor;
+        [FieldOffset(140)] public uint DeviceMinor;
         [FieldOffset(112)] public long Seconds;
         [FieldOffset(120)] public uint Nanos;
     }
@@ -55,6 +58,8 @@ public static unsafe partial class @fs
     private struct Darwin
     {
         [FieldOffset(4)] public ushort Mode;
+        [FieldOffset(0)] public uint Device;
+        [FieldOffset(8)] public ulong Inode;
         [FieldOffset(48)] public long Seconds;
         [FieldOffset(56)] public long Nanos;
         [FieldOffset(96)] public long Length;
@@ -91,7 +96,35 @@ public static unsafe partial class @fs
         catch (ArgumentException) { return false; }
     }
 
-    public static byte[] readBytes(string path) => File.ReadAllBytes(path);
+    internal static IOException Translate(Exception error, string path)
+    {
+        if (error is IOException known && known.HResult is > 0 and <= 255)
+        {
+            string prefix = HostError.Name(known.HResult) + ":";
+            return known.Message.StartsWith(prefix, StringComparison.Ordinal) ? known : Failure(path, known.HResult);
+        }
+        int code = error switch
+        {
+            FileNotFoundException or DirectoryNotFoundException => 2,
+            UnauthorizedAccessException => 13,
+            PathTooLongException => OperatingSystem.IsMacOS() ? 63 : 36,
+            IOException e when (e.HResult & 0xffff) is 80 or 183 => 17,
+            IOException e when (e.HResult & 0xffff) == 145 => OperatingSystem.IsMacOS() ? 66 : 39,
+            IOException e when (e.HResult & 0xffff) == 2 => 2,
+            _ => 5
+        };
+        if (error is UnauthorizedAccessException)
+        {
+            try { if ((statNumbers(path, true)[0] & 0xf000) == 0x4000) code = 21; }
+            catch (IOException) { }
+        }
+        return HostError.Failure(code, path);
+    }
+    public static byte[] readBytes(string path)
+    {
+        try { return File.ReadAllBytes(PathArg(path)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Translate(e, path); }
+    }
     public static string readText(string path, string encoding) =>
         encoding == "utf8" ? Encoding.UTF8.GetString(readBytes(path)) :
         new string_decoder.NativeDecoder(encoding).read(readBytes(path), true);
@@ -105,7 +138,41 @@ public static unsafe partial class @fs
     public static void writeText(string path, string data, bool append) =>
         writeBytes(path, Encoding.UTF8.GetBytes(data), append);
 
-    public static void copyContents(string source, string target) => File.Copy(source, target, true);
+    public static void copyContents(string source, string target) => CopyFileBytes(source, target, false);
+
+    [LibraryImport(libc, SetLastError = true)]
+    private static partial int futimens(Microsoft.Win32.SafeHandles.SafeFileHandle handle, long* times);
+
+    private static void CopyFileBytes(string source, string target, bool preserveTimes)
+    {
+        string current = source;
+        Span<long> times = stackalloc long[4];
+        try
+        {
+            using var input = new FileStream(PathArg(source), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var sourceInfo = fs_handle.Inspect(input.SafeFileHandle, times);
+            current = target;
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.OpenOrCreate, Access = FileAccess.Write,
+                Share = FileShare.ReadWrite | FileShare.Delete
+            };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = (UnixFileMode)(sourceInfo.Stats[0] & 0xfff);
+            using var output = new FileStream(PathArg(target), options);
+            var targetInfo = @fs_handle.Inspect(output.SafeFileHandle);
+            if (sourceInfo.Device == targetInfo.Device && sourceInfo.Inode == targetInfo.Inode)
+                throw HostError.Failure(22, target);
+            output.SetLength(0);
+            input.CopyTo(output);
+            output.Flush();
+            if (preserveTimes)
+            {
+                fixed (long* p = times)
+                    if (futimens(output.SafeFileHandle, p) != 0) throw Failure(target, Marshal.GetLastPInvokeError());
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Translate(e, current); }
+    }
 
     public static string? makeFolder(string path, bool parents)
     {
@@ -140,10 +207,8 @@ public static unsafe partial class @fs
 
     public static string[] listFolder(string path)
     {
-        var entries = Directory.GetFileSystemEntries(path);
-        for (int i = 0; i < entries.Length; i++) entries[i] = Path.GetFileName(entries[i]);
-        Array.Sort(entries, static (a, b) => Encoding.UTF8.GetBytes(a).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(b)));
-        return entries;
+        var (names, _) = ReadDirectory(path);
+        return names;
     }
 
     public static void renameEntry(string source, string target)
@@ -151,7 +216,10 @@ public static unsafe partial class @fs
         if (rename(PathArg(source), PathArg(target)) != 0) throw Failure(source, Marshal.GetLastPInvokeError());
     }
 
-    public static void makeLink(string target, string path) => File.CreateSymbolicLink(PathArg(path), PathArg(target));
+    [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int symlink(string target, string path);
+    public static void makeLink(string target, string path)
+    { if (symlink(PathArg(target), PathArg(path)) != 0) throw Failure(path, Marshal.GetLastPInvokeError()); }
 
     public static void removeEntry(string path, bool force, bool recursive) =>
         RemoveTree(PathArg(path), force, recursive);

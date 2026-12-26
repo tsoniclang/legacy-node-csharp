@@ -27,6 +27,9 @@ public static class network_context
             Versions = versions;
         }
 
+        internal SslProtocols SessionVersions() => Versions != 0 ? Versions :
+            throw new AuthenticationException("ERR_TLS_INVALID_PROTOCOL_VERSION: TLS 1.2 or 1.3 required");
+
         internal X509ChainPolicy Trust()
         {
             var policy = new X509ChainPolicy
@@ -59,16 +62,15 @@ public static class network_context
         if (minimum < 0x301 || maximum > 0x304 || maximum < minimum)
             throw new ArgumentException("ERR_TLS_INVALID_PROTOCOL_VERSION: Invalid protocol range");
         SslProtocols versions = 0;
-        // TLS 1.0 and 1.1 are selectable only when explicitly requested and enabled by the host.
-        for (int i = minimum; i <= maximum; i++)
-            versions |= i switch { 0x301 => (SslProtocols)192, 0x302 => (SslProtocols)768,
-                0x303 => SslProtocols.Tls12, _ => SslProtocols.Tls13 };
+        if (minimum <= 0x303 && maximum >= 0x303) versions |= SslProtocols.Tls12;
+        if (maximum >= 0x304) versions |= SslProtocols.Tls13;
         return new(server, request, strict, versions);
     }
 
     public static void contextSystem(NativeContext context) => context.SystemRoots = true;
     public static void contextAlpn(NativeContext context, byte[] names)
     {
+        if (names.Length > 65535) throw new ArgumentException("ERR_OUT_OF_RANGE: ALPN list exceeds 65535 bytes");
         List<SslApplicationProtocol> protocols = [];
         int offset = 0;
         while (offset < names.Length)
@@ -86,13 +88,14 @@ public static class network_context
     {
         var chain = new X509Certificate2Collection();
         chain.ImportFromPem(text);
-        if (chain.Count == 0) throw new CryptographicException("ERR_TLS_INVALID_CONTEXT: Missing certificate");
+        if (chain.Count == 0) throw new CryptographicException("ERR_OSSL_PEM_NO_START_LINE: Missing certificate");
         if (authority) context.Roots.AddRange(chain);
         else context.Certificates.AddRange(chain);
     }
 
     public static void contextKey(NativeContext context, string text, string passphrase)
     {
+        if (passphrase.Contains('\0')) throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in passphrase");
         if (context.Certificates.Count == 0)
             throw new CryptographicException("ERR_TLS_INVALID_CONTEXT: Key requires a certificate");
         string cert = context.Certificates[0].ExportCertificatePem();
@@ -106,6 +109,7 @@ public static class network_context
 
     public static void contextPfx(NativeContext context, ReadOnlySpan<byte> data, string passphrase)
     {
+        if (passphrase.Contains('\0')) throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in passphrase");
         var certs = X509CertificateLoader.LoadPkcs12Collection(data, passphrase,
             OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet);
         X509Certificate2? leaf = null;
@@ -135,14 +139,16 @@ public static class network_context
         };
         if (iana.StartsWith("TLS_", StringComparison.Ordinal) &&
             Enum.TryParse<TlsCipherSuite>(iana, out var suite) && suite.ToString() == iana) return suite;
-        throw Unsupported($"ciphers ({name})");
+        if (name.IndexOfAny(['!', '+', '-', '@']) == 0 || name.Contains('+')) throw Unsupported("ciphers");
+        throw new AuthenticationException($"ERR_SSL_NO_CIPHER_MATCH: Unknown cipher {name}");
     }
 
     public static void contextAlgorithms(NativeContext context, string ciphers, string suites,
         string sigalgs, string groups)
     {
         if (sigalgs.Length != 0) throw Unsupported("sigalgs");
-        if (groups.Length != 0) throw Unsupported("ecdhCurve");
+        if (groups.Length != 0 && groups != "auto") throw Unsupported("ecdhCurve");
+        if (ciphers == "DEFAULT") ciphers = "";
         if (ciphers.Length == 0 && suites.Length == 0) return;
         List<TlsCipherSuite> choices = [];
         foreach (string name in (ciphers + ":" + suites).Split(':', StringSplitOptions.RemoveEmptyEntries))

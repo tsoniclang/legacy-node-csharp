@@ -30,6 +30,14 @@ One FileStream owns each open file. Positioned I/O uses RandomAccess. Close reje
 
 A stream adoption owns its file only when requested. Standard descriptors stay open. Reads honor inclusive ranges. Cancellation at loop shutdown releases an opened descriptor even when the program has yet to adopt it.
 
+Both copy operations transfer bytes between distinct open files. Capture source times before reading and use futimens on the still-open destination only for preserveTimestamps. Append handles use write with O_APPEND, including when supplied with a position. Directory pages and simple lists share one sort over the original UTF-8 names.
+
 ## Event delivery
 
 One registry belongs to the program loop. It holds the listener during a call and releases it after removal and return. A dispatch snapshots registration order and skips removed entries. PosixSignalRegistration only posts a notification to the program loop. The last removal unregisters the signal and wakes the pending read. The runtime invokes the program exit and failure hooks. Flush queued warnings before beforeExit and restore terminal attributes at exit.
+
+Wait for standard input or output together with an interrupt pipe. Closing the write end wakes the wait on pause, close or program termination. Interrupted system calls retry without periodic polling.
+
+## Process and operating system
+
+Use one account lookup for process and OS. Read Linux CPU affinity for available parallelism. On Darwin use Mach thread and VM counters and release the returned ports and processor information. The two heap figures describe the managed heap because the .NET allocator owns Tsonic objects. An immutable page carries CPU and network arrays across the provider boundary without resizing borrowed lists.

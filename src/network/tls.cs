@@ -17,12 +17,14 @@ public static class network_tls
         internal readonly TaskCompletionSource<SslServerAuthenticationOptions> Selected =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Task? Handshake;
-        internal bool Authorized, Filled;
+        internal bool Authorized;
+        internal ReadOnlyMemory<byte> Pending;
         internal string Identity = "";
         internal string Name = "";
         internal readonly bool Pause;
         internal NativeSession(NativeContext context, NativeSocket socket, bool pause)
         {
+            _ = context.SessionVersions();
             Context = context;
             Pause = pause;
             var raw = socket.Raw;
@@ -57,7 +59,7 @@ public static class network_tls
             {
                 ServerCertificateContext = selected.Certificate() ??
                     throw new AuthenticationException("ERR_TLS_INVALID_CONTEXT: No server certificate"),
-                EnabledSslProtocols = selected.Versions,
+                EnabledSslProtocols = selected.SessionVersions(),
                 ApplicationProtocols = Context.Protocols,
                 ClientCertificateRequired = Context.Request,
                 AllowTlsResume = !Context.Request && !Pause,
@@ -77,7 +79,7 @@ public static class network_tls
             {
                 TargetHost = Name,
                 ClientCertificateContext = Context.Certificate(),
-                EnabledSslProtocols = Context.Versions,
+                EnabledSslProtocols = Context.SessionVersions(),
                 ApplicationProtocols = Context.Protocols,
                 CertificateChainPolicy = Context.Trust(),
                 RemoteCertificateValidationCallback = Validate,
@@ -124,12 +126,22 @@ public static class network_tls
     public static void tlsReject(NativeSession session) => session.Selected.TrySetCanceled();
     public static async Task<byte[]?> tlsRead(NativeSession session, uint size)
     {
-        var buffer = GC.AllocateUninitializedArray<byte>(checked((int)size));
-        int count = await session.Stream.ReadAsync(buffer).ConfigureAwait(false);
-        session.Filled = count == buffer.Length;
-        if (count == 0) return null;
-        Array.Resize(ref buffer, count);
-        return buffer;
+        int requested = checked((int)size);
+        if (requested == 0) return [];
+        // Read a whole plaintext record. A short application read keeps only
+        // the unconsumed part, so a full final record still permits reuse.
+        if (session.Pending.IsEmpty)
+        {
+            var buffer = GC.AllocateUninitializedArray<byte>(16384);
+            int count = await session.Stream.ReadAsync(buffer).ConfigureAwait(false);
+            if (count == 0) return null;
+            if (count == buffer.Length && requested >= count) return buffer;
+            session.Pending = buffer.AsMemory(0, count);
+        }
+        int take = Math.Min(requested, session.Pending.Length);
+        byte[] result = session.Pending.Span[..take].ToArray();
+        session.Pending = take == session.Pending.Length ? default : session.Pending[take..];
+        return result;
     }
 
     public static Task tlsWrite(NativeSession session, byte[] data) => session.Stream.WriteAsync(data).AsTask();
@@ -141,7 +153,7 @@ public static class network_tls
         else _ = close.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
     }
 
-    public static bool tlsIdle(NativeSession session) => session.Stream.IsAuthenticated && !session.Filled;
+    public static bool tlsIdle(NativeSession session) => session.Stream.IsAuthenticated && session.Pending.IsEmpty;
     public static bool tlsAuthorized(NativeSession session) => session.Authorized;
     public static string tlsAlpn(NativeSession session) => session.Stream.NegotiatedApplicationProtocol.ToString();
 }

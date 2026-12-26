@@ -10,13 +10,17 @@ public static partial class @fs_handle
 {
     [LibraryImport("libc", EntryPoint = "open", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int OpenFile(string path, int flags);
+    [LibraryImport("libc", EntryPoint = "write", SetLastError = true)]
+    private static unsafe partial nint WriteNative(SafeFileHandle handle, byte* data, nuint length);
     [LibraryImport("libc", EntryPoint = "fstat", SetLastError = true)]
     private static unsafe partial int Fstat(SafeFileHandle handle, ulong* info);
 
-    private static unsafe (ulong Device, ulong Inode, long[] Stats) Inspect(SafeFileHandle handle)
+    internal static unsafe (ulong Device, ulong Inode, long[] Stats) Inspect(SafeFileHandle handle, Span<long> times = default)
     {
         ulong* data = stackalloc ulong[18];
         if (Fstat(handle, data) < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "fstat");
+        int start = OperatingSystem.IsMacOS() ? 4 : 9;
+        for (int i = 0; i < times.Length; i++) times[i] = unchecked((long)data[start + i]);
         if (OperatingSystem.IsMacOS())
             return ((uint)data[0], data[1], [(ushort)(data[0] >> 32), (long)data[12], (long)data[6], (long)data[7]]);
         return (data[0], data[1], [(ushort)data[3], (long)data[6], (long)data[11], (long)data[12]]);
@@ -27,9 +31,10 @@ public static partial class @fs_handle
         private sealed class State
         {
             internal readonly FileStream File;
+            internal readonly bool Append;
             internal int Users = 1;
             internal readonly TaskCompletionSource<bool> Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            internal State(FileStream file) { File = file; }
+            internal State(FileStream file, bool append) { File = file; Append = append; }
             internal void Release()
             {
                 bool last;
@@ -41,7 +46,7 @@ public static partial class @fs_handle
         }
         private State? state;
         private Task? closing;
-        private FileHandleHandle(FileStream stream) { state = new State(stream); }
+        private FileHandleHandle(FileStream stream, bool append = false) { state = new State(stream, append); }
         public static FileHandleHandle open(string path, string flags, bool hasMode, uint mode)
         {
             if (path.Contains('\0')) throw new ArgumentException("Invalid path");
@@ -65,7 +70,9 @@ public static partial class @fs_handle
             };
             if (create && !OperatingSystem.IsWindows())
                 options.UnixCreateMode = (UnixFileMode)(hasMode ? mode : 0x1b6);
-            var stream = new FileStream(path, options);
+            FileStream stream;
+            try { stream = new FileStream(path, options); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw @fs.Translate(e, path); }
             if (!append) return new FileHandleHandle(stream);
             try
             {
@@ -83,7 +90,7 @@ public static partial class @fs_handle
                     var after = Inspect(handle);
                     if (before.Device != after.Device || before.Inode != after.Inode)
                         throw new IOException("ESTALE: File changed during append open");
-                    return new FileHandleHandle(new FileStream(handle, options.Access, 1));
+                    return new FileHandleHandle(new FileStream(handle, options.Access, 1), true);
                 }
                 catch { handle.Dispose(); throw; }
             }
@@ -104,13 +111,39 @@ public static partial class @fs_handle
         }
         private static uint Read(State s, long? position, Span<byte> buffer)
         {
-            if (position is long at) return (uint)RandomAccess.Read(s.File.SafeFileHandle, buffer, at);
-            lock (s.File) return (uint)s.File.Read(buffer);
+            try
+            {
+                if (position is long at) return (uint)RandomAccess.Read(s.File.SafeFileHandle, buffer, at);
+                lock (s.File) return (uint)s.File.Read(buffer);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw @fs.Translate(e, "read"); }
         }
-        private static uint Write(State s, ReadOnlySpan<byte> data, long? position)
+        private static unsafe uint Write(State s, ReadOnlySpan<byte> data, long? position)
         {
-            if (position is long at) RandomAccess.Write(s.File.SafeFileHandle, data, at);
-            else lock (s.File) s.File.Write(data);
+            if (s.Append)
+            {
+                int offset = 0;
+                fixed (byte* ptr = data)
+                {
+                    while (offset < data.Length)
+                    {
+                        nint n = WriteNative(s.File.SafeFileHandle, ptr + offset, (nuint)(data.Length - offset));
+                        if (n > 0) { offset += checked((int)n); continue; }
+                        int code = Marshal.GetLastPInvokeError();
+                        if (n < 0 && code == 4) continue;
+                        throw HostError.Failure(n == 0 ? 5 : code, "write");
+                    }
+                }
+            }
+            else
+            {
+                try
+                {
+                    if (position is long at) RandomAccess.Write(s.File.SafeFileHandle, data, at);
+                    else lock (s.File) s.File.Write(data);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw @fs.Translate(e, "write"); }
+            }
             return (uint)data.Length;
         }
         public uint read(long? position, Span<byte> buffer)
@@ -130,6 +163,7 @@ public static partial class @fs_handle
                 Array.Resize(ref data, count);
                 return data;
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw fs.Translate(e, "read"); }
             finally { s.Release(); }
         }
         public async Task<uint> writeAsync(byte[] data, long? position)
@@ -137,10 +171,12 @@ public static partial class @fs_handle
             var s = Acquire();
             try
             {
-                if (position is not long at) return await Task.Run(() => Write(s, data, null)).ConfigureAwait(false);
+                if (s.Append || position is not long at)
+                    return await Task.Run(() => Write(s, data, position)).ConfigureAwait(false);
                 await RandomAccess.WriteAsync(s.File.SafeFileHandle, data, at).ConfigureAwait(false);
                 return (uint)data.Length;
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw fs.Translate(e, "write"); }
             finally { s.Release(); }
         }
         public Task<uint> writeTextAsync(string data, long? position) => writeAsync(Encoding.UTF8.GetBytes(data), position);

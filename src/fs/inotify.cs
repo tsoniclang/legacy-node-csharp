@@ -39,7 +39,9 @@ public static class @fs_inotify
     {
         if (string.IsNullOrEmpty(path)) throw new ArgumentException("Path is empty");
         string full = Path.GetFullPath(path);
-        FileAttributes attributes = File.GetAttributes(full);
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(full); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw @fs.Translate(e, full); }
         bool folder = (attributes & FileAttributes.Directory) != 0;
         var watch = new NativeWatch();
         try
@@ -53,6 +55,7 @@ public static class @fs_inotify
                 watch.Cleanup = end.Register(() => watchClose(watch));
             return watch;
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { watchClose(watch); throw @fs.Translate(e, full); }
         catch { watchClose(watch); throw; }
     }
     private static void Attach(NativeWatch watch, string directory, bool recursive, bool parent, string basename)
@@ -70,7 +73,7 @@ public static class @fs_inotify
             if (!parent || e.OldName == basename) watch.Push("rename", parent ? basename : e.OldName ?? "");
             if (!parent || e.Name == basename) watch.Push("rename", parent ? basename : e.Name ?? "");
         };
-        source.Error += (_, e) => watch.Fail(e.GetException());
+        source.Error += (_, e) => watch.Fail(@fs.Translate(e.GetException(), directory));
     }
     public static string? watchNext(NativeWatch source)
     {

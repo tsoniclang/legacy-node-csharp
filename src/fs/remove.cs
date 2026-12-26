@@ -17,9 +17,6 @@ public static unsafe partial class @fs
     [LibraryImport("libc", SetLastError = true)] private static partial nint readdir(nint stream);
     [LibraryImport("libc")] private static partial int closedir(nint stream);
     [LibraryImport("libc")] private static partial int close(int fd);
-    [LibraryImport("libc", EntryPoint = "__errno_location")] private static partial int* LinuxErrno();
-    [LibraryImport("libc", EntryPoint = "__error")] private static partial int* DarwinErrno();
-    private static int* Errno() => OperatingSystem.IsMacOS() ? DarwinErrno() : LinuxErrno();
     private static int FolderFlags => OperatingSystem.IsMacOS() ? 0x1100100 : 0xb0000;
     private static void RemoveAt(int fd, string name, byte kind, string path, bool force)
     {
@@ -53,7 +50,6 @@ public static unsafe partial class @fs
         {
             while (true)
             {
-                *Errno() = 0;
                 nint entry = readdir(stream);
                 if (entry == 0)
                 { int code = Marshal.GetLastPInvokeError(); if (code != 0) throw Failure(path, code); break; }
@@ -91,8 +87,8 @@ public static unsafe partial class @fs
 
 public static unsafe partial class @fs
 {
-    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int fstatat(int fd, string name, ulong* data, int flags);
+    [LibraryImport("libc", SetLastError = true)]
+    private static partial int fstatat(int fd, byte* name, ulong* data, int flags);
 
     internal static (string[], byte[]) ReadDirectory(string path)
     {
@@ -116,14 +112,15 @@ public static unsafe partial class @fs
                 }
                 int index = mac ? 20 : 18;
                 byte kind = *((byte*)entry + index);
-                string name = Marshal.PtrToStringUTF8(entry + index + 1)!;
-                if (name is "." or "..") continue;
+                byte* name = (byte*)entry + index + 1;
+                int length = 0; while (name[length] != 0) length++;
+                if (length == 1 && name[0] == '.' || length == 2 && name[0] == '.' && name[1] == '.') continue;
                 if (kind == 0)
                 {
                     CheckResult(fstatat(fd, name, info, mac ? 0x20 : 0x100), path);
                     kind = (byte)(((mac ? info[0] >> 32 : info[3]) >> 12) & 15);
                 }
-                entries.Add((System.Text.Encoding.UTF8.GetBytes(name), kind));
+                entries.Add((new ReadOnlySpan<byte>(name, length).ToArray(), kind));
             }
         }
         finally { closedir(stream); }

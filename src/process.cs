@@ -1,24 +1,66 @@
 using System;
-using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
-public static class @process
+public static partial class @process
 {
+    [LibraryImport("libc")] private static partial int getppid();
+    [LibraryImport("libc")] private static partial uint getuid();
+    [LibraryImport("libc")] private static partial uint geteuid();
+    [LibraryImport("libc")] private static partial uint getgid();
+    [LibraryImport("libc")] private static partial uint getegid();
+    [LibraryImport("libc", SetLastError = true)] private static partial int kill(int pid, int signal);
+    [LibraryImport("libc")] private static partial uint umask(uint mask);
+    [LibraryImport("libc")] private static partial void abort();
+    private static readonly object MaskLock = new();
+    [ThreadStatic] private static int? status;
+
     public static string[] programArguments()
     {
         var args = Environment.GetCommandLineArgs();
         return [Environment.ProcessPath ?? args[0], .. args];
     }
-
-    public static string workingFolder() => Environment.CurrentDirectory;
-
-    [DoesNotReturn]
-    public static void endProgram(int code) => Environment.Exit(code);
-
-    public static void writeStream(bool error, string text)
+    public static int? programStatus() => status;
+    public static void setProgramStatus(int? code)
     {
-        using var output = error ? Console.OpenStandardError() : Console.OpenStandardOutput();
-        output.Write(Encoding.UTF8.GetBytes(text));
-        output.Flush();
+        status = code;
+        Environment.ExitCode = code ?? 0;
+    }
+    public static int processNumber() => Environment.ProcessId;
+    public static int parentNumber() => getppid();
+    public static uint userNumber(bool effective) => effective ? geteuid() : getuid();
+    public static uint groupNumber(bool effective) => effective ? getegid() : getgid();
+    public static void changeDirectory(string path) => Environment.CurrentDirectory = path;
+    public static string executablePath() => Environment.ProcessPath ?? throw new InvalidOperationException("Process path is unavailable");
+    public static string[] environmentNames() => ProcessEnvironment.Names();
+    public static void setVariable(string name, string value) => ProcessEnvironment.Change(name, value);
+    public static void unsetVariable(string name) => ProcessEnvironment.Change(name, null);
+    public static uint writeMask(uint mask) { lock (MaskLock) return umask(mask); }
+    public static uint readMask()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            foreach (string line in System.IO.File.ReadLines("/proc/self/status"))
+                if (line.StartsWith("Umask:", StringComparison.Ordinal)) return Convert.ToUInt32(line[6..].Trim(), 8);
+            throw HostError.Failure(5, "umask");
+        }
+        lock (MaskLock)
+        {
+            uint old = umask(0);
+            umask(old);
+            return old;
+        }
+    }
+    public static bool signalProcess(int pid, int number)
+    {
+        if (kill(pid, number) == 0) return true;
+        throw HostError.Failure(Marshal.GetLastPInvokeError(), "process");
+    }
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    public static void abortProgram()
+    {
+        abort();
+        throw new InvalidOperationException("abort returned");
     }
 }

@@ -17,6 +17,7 @@ public static partial class network_socket
         internal Task? Connecting;
         internal Task<int>? Sending;
         internal bool Listener;
+        internal SocketException? ReadFailure;
         internal Socket? Accepted;
         internal IDisposable? Transport { get; set; }
         internal BoundPath? Bound;
@@ -78,9 +79,13 @@ public static partial class network_socket
             if (address.Point is UnixDomainSocketEndPoint path && addressText(address) is [not '\0', ..] name)
             {
                 var bound = new BoundPath(path, name);
-                sock.Raw.Bind(bound);
-                bound.Remember();
-                sock.Bound = bound;
+                try
+                {
+                    sock.Raw.Bind(bound);
+                    bound.Remember();
+                    sock.Bound = bound;
+                }
+                catch { bound.Release(); throw; }
             }
             else sock.Raw.Bind(address.Point);
         }
@@ -173,8 +178,15 @@ public static partial class network_socket
                 return;
             }
             // Peeking one byte also wakes on a zero-length datagram without consuming it.
-            if (!socket.Poll(0, SelectMode.SelectRead))
-                await socket.ReceiveAsync(new byte[1].AsMemory(), SocketFlags.Peek).ConfigureAwait(false);
+            if (sock.ReadFailure == null && !socket.Poll(0, SelectMode.SelectRead))
+            {
+                try { await socket.ReceiveAsync(new byte[1].AsMemory(), SocketFlags.Peek).ConfigureAwait(false); }
+                // A peek can consume a reset. Save it for the read, which knows whether we are closing.
+                catch (SocketException error) when (socket.SocketType == SocketType.Stream && Gone(error))
+                {
+                    sock.ReadFailure = error;
+                }
+            }
         }
         catch (SocketException e) { throw HostError.Socket(e); }
     }
@@ -202,6 +214,11 @@ public static partial class network_socket
     public static byte[]? socketRead(NativeSocket sock, uint count, bool closing)
     {
         var socket = sock.Raw;
+        if (Interlocked.Exchange(ref sock.ReadFailure, null) is { } failure)
+        {
+            if (closing && Gone(failure)) return [];
+            throw HostError.Socket(failure);
+        }
         if (!socket.Poll(0, SelectMode.SelectRead)) return null;
         var bytes = GC.AllocateUninitializedArray<byte>(checked((int)count));
         try

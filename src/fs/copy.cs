@@ -24,25 +24,6 @@ public static class @fs_copy
 
 public static unsafe partial class @fs
 {
-    [StructLayout(LayoutKind.Explicit, Size = 256)]
-    private struct LinuxIdentity
-    {
-        [FieldOffset(32)] public ulong Inode;
-        [FieldOffset(136)] public uint DeviceMajor;
-        [FieldOffset(140)] public uint DeviceMinor;
-    }
-    [StructLayout(LayoutKind.Explicit, Size = 144)]
-    private struct DarwinIdentity
-    {
-        [FieldOffset(0)] public uint Device;
-        [FieldOffset(8)] public ulong Inode;
-    }
-    [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int statIdentityLinux(int dir, string path, int flags, uint mask, out LinuxIdentity data);
-    [LibraryImport("libc", EntryPoint = "stat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int statIdentityMac(string path, out DarwinIdentity data);
-    [LibraryImport("libc", EntryPoint = "lstat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int lstatIdentityMac(string path, out DarwinIdentity data);
     private static bool SameFile(string source, string target, bool followSource)
     {
         var a = Identity(source, followSource); var b = Identity(target, false);
@@ -53,12 +34,12 @@ public static unsafe partial class @fs
     {
         if (OperatingSystem.IsLinux())
         {
-            LinuxIdentity info;
-            CheckResult(statIdentityLinux(-100, PathArg(path), follow ? 0 : 0x100, 0x7ff, out info), path);
+            Linux info;
+            CheckResult(statx(-100, PathArg(path), follow ? 0 : 0x100, 0x7ff, out info), path);
             return new FileIdentity(((ulong)info.DeviceMajor << 32) | info.DeviceMinor, info.Inode);
         }
-        DarwinIdentity infoMac;
-        CheckResult(follow ? statIdentityMac(PathArg(path), out infoMac) : lstatIdentityMac(PathArg(path), out infoMac), path);
+        Darwin infoMac;
+        CheckResult(follow ? stat(PathArg(path), out infoMac) : lstat(PathArg(path), out infoMac), path);
         return new FileIdentity(infoMac.Device, infoMac.Inode);
     }
     public static void cpNative(string from, string to, @fs_copy.CopyPolicy policy)
@@ -104,8 +85,7 @@ public static unsafe partial class @fs
             if (!policy.Links.Verbatim && !Path.IsPathRooted(target)) target = Path.GetFullPath(target, Path.GetDirectoryName(Path.GetFullPath(from))!);
             makeLink(target, to); return;
         }
-        File.Copy(from, to);
-        if (policy.Timestamps) { File.SetLastAccessTimeUtc(to, File.GetLastAccessTimeUtc(from)); File.SetLastWriteTimeUtc(to, File.GetLastWriteTimeUtc(from)); }
+        CopyFileBytes(from, to, policy.Timestamps);
     }
     private static void CheckCopyParent(string source, string? parent)
     {

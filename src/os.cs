@@ -1,0 +1,208 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Globalization;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static unsafe partial class @os
+{
+    [LibraryImport("libc", SetLastError = true)] private static partial int uname(byte* record);
+    [LibraryImport("libc", SetLastError = true)] private static partial int getloadavg(double* values, int count);
+    [LibraryImport("libc", SetLastError = true)] private static partial int getpriority(int which, uint who);
+    [LibraryImport("libc", SetLastError = true)] private static partial int setpriority(int which, uint who, int value);
+    [LibraryImport("libc", SetLastError = true)] private static partial int clock_gettime(int clock, long* time);
+    [LibraryImport("libc")] private static partial long sysconf(int name);
+    public static string targetArchitecture() => RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+    [LibraryImport("libc")] private static partial int sched_getaffinity(int pid, nuint bytes, ulong* mask);
+    public static uint processors()
+    {
+        if (!OperatingSystem.IsLinux()) return (uint)Environment.ProcessorCount;
+        ulong* mask = stackalloc ulong[16];
+        if (sched_getaffinity(0, 128, mask) == 0)
+        {
+            uint available = 0;
+            for (int i = 0; i < 16; i++) available += (uint)System.Numerics.BitOperations.PopCount(mask[i]);
+            if (available > 0) return available;
+        }
+        return (uint)Math.Max(1, sysconf(84));
+    }
+    private static string Uname(int field)
+    {
+        byte* data = stackalloc byte[2048];
+        if (uname(data) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "uname");
+        int width = OperatingSystem.IsMacOS() ? 256 : 65;
+        return Marshal.PtrToStringUTF8((nint)(data + field * width)) ?? "";
+    }
+    public static string machineName() => Uname(1);
+    public static string kernelMachine() => Uname(4);
+    public static string releaseName() => Uname(2);
+    public static string versionName() => Uname(3);
+    public static string systemName() => Uname(0);
+    public static double[] loadAverages()
+    {
+        double* values = stackalloc double[3];
+        if (getloadavg(values, 3) != 3) throw HostError.Failure(Marshal.GetLastPInvokeError(), "getloadavg");
+        return [values[0], values[1], values[2]];
+    }
+    public static int processPriority(int pid)
+    {
+        int result = getpriority(0, unchecked((uint)pid));
+        int error = Marshal.GetLastPInvokeError();
+        if (result == -1 && error != 0) throw HostError.Failure(error, "getpriority");
+        return result;
+    }
+    public static void setProcessPriority(int pid, int priority)
+    { if (setpriority(0, unchecked((uint)pid), priority) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "setpriority"); }
+    public static double systemUptime()
+    {
+        long* time = stackalloc long[2];
+        if (clock_gettime(OperatingSystem.IsMacOS() ? 4 : 7, time) != 0) return 0;
+        return time[0] + time[1] / 1_000_000_000.0;
+    }
+    private static long MemInfo(string key)
+    {
+        foreach (string line in File.ReadLines("/proc/meminfo"))
+            if (line.StartsWith(key + ":", StringComparison.Ordinal))
+                return long.Parse(line[(key.Length + 1)..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0], CultureInfo.InvariantCulture) * 1024;
+        throw new IOException("Missing " + key + " in /proc/meminfo");
+    }
+    public static long totalMemory() => OperatingSystem.IsLinux() ? MemInfo("MemTotal") : MacMemory(false);
+    public static long freeMemory() => OperatingSystem.IsLinux() ? MemInfo("MemFree") : MacMemory(true);
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int sysctlbyname(string name, void* value, nuint* length, nint next, nuint size);
+    [LibraryImport("libc")] private static partial uint mach_host_self();
+    [LibraryImport("libc")] private static partial int host_statistics64(uint host, int flavor, uint* data, uint* count);
+    [LibraryImport("libc")] private static partial int mach_port_deallocate(uint task, uint port);
+    [LibraryImport("libc")] private static partial int getpagesize();
+    private static long MacMemory(bool free)
+    {
+        if (!free) { ulong mem = 0; nuint n = 8; if (sysctlbyname("hw.memsize", &mem, &n, 0, 0) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "sysctlbyname"); return checked((long)mem); }
+        uint task = process.MachTask.Value;
+        uint host = mach_host_self();
+        uint* data = stackalloc uint[64];
+        uint count = 64;
+        int status;
+        try { status = host_statistics64(host, 4, data, &count); }
+        finally { _ = mach_port_deallocate(task, host); }
+        if (status != 0 || count < 4) throw new IOException("host_statistics64 failed");
+        return checked(((long)data[0] + data[2]) * getpagesize());
+    }
+    public sealed class NetworkRow
+    {
+        internal uint Owner; internal string Address = "", Mask = "", Mac = ""; internal int Family; internal bool Loopback; internal uint? Scope;
+        public uint owner() => Owner; public string address() => Address; public string netmask() => Mask;
+        public int family() => Family; public string mac() => Mac; public bool @internal() => Loopback; public uint? scope() => Scope;
+    }
+    public sealed class Interfaces(string[] labels, NetworkRow[] entries)
+    {
+        public string[] names() => labels;
+        public NetworkRow[] rows() => entries;
+    }
+
+    public static Interfaces networkSnapshot()
+    {
+        var names = new List<string>(); var result = new List<NetworkRow>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            string mac = string.Join(":", nic.GetPhysicalAddress().GetAddressBytes().Select(b => b.ToString("x2", CultureInfo.InvariantCulture)));
+            if (mac.Length == 0) mac = "00:00:00:00:00:00";
+            foreach (var address in nic.GetIPProperties().UnicastAddresses)
+            {
+                int size = address.Address.AddressFamily == AddressFamily.InterNetwork ? 4 : address.Address.AddressFamily == AddressFamily.InterNetworkV6 ? 16 : 0;
+                if (size == 0) continue;
+                int index = names.IndexOf(nic.Name); if (index < 0) { index = names.Count; names.Add(nic.Name); }
+                byte[] mask = new byte[size];
+                for (int i = 0; i < mask.Length; i++)
+                {
+                    int bits = Math.Clamp(address.PrefixLength - i * 8, 0, 8);
+                    mask[i] = (byte)(0xff << (8 - bits));
+                }
+                result.Add(new NetworkRow { Owner = (uint)index, Address = address.Address.ToString().Split('%')[0], Mask = new IPAddress(mask).ToString(), Family = size == 4 ? 4 : 6,
+                    Mac = mac, Loopback = nic.NetworkInterfaceType == NetworkInterfaceType.Loopback, Scope = size == 16 ? checked((uint)address.Address.ScopeId) : null });
+            }
+        }
+        return new(names.ToArray(), result.ToArray());
+    }
+    public static string accountFolder() => accountDetails().home();
+    public static Account accountDetails() => process.Account(process.userNumber(true));
+    public sealed class Account(string name, uint user, uint group, string loginShell, string folder)
+    {
+        public string username() => name;
+        public long uid() => user;
+        public long gid() => group;
+        public string shell() => loginShell;
+        public string home() => folder;
+    }
+
+    public sealed class CpuPage(string[] names, uint[] rates, double[] samples)
+    {
+        public string[] models() => names;
+        public uint[] speeds() => rates;
+        public double[] times() => samples;
+    }
+
+    public static CpuPage cpuSnapshot()
+    {
+        if (OperatingSystem.IsMacOS()) return CpuMac();
+        string[] blocks = File.ReadAllText("/proc/cpuinfo").Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = File.ReadAllLines("/proc/stat"); double scale = 1000.0 / sysconf(2);
+        var names = new List<string>(); var rates = new List<uint>(); var samples = new List<double>();
+        foreach (string block in blocks)
+        {
+            var fields = new Dictionary<string, string>();
+            foreach (string row in block.Split('\n')) { int colon = row.IndexOf(':'); if (colon >= 0) fields[row[..colon].Trim()] = row[(colon + 1)..].Trim(); }
+            if (!fields.TryGetValue("processor", out string? id)) continue;
+            string? sample = lines.FirstOrDefault(x => x.StartsWith("cpu" + id + " ", StringComparison.Ordinal));
+            if (sample is null) continue;
+            string[] parts = sample.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 7) continue;
+            names.Add(fields.GetValueOrDefault("model name", "unknown"));
+            rates.Add(fields.TryGetValue("cpu MHz", out var mhz) && double.TryParse(mhz, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? (uint)value : 0);
+            foreach (int i in new[] { 1, 2, 3, 4, 6 }) samples.Add(double.Parse(parts[i], CultureInfo.InvariantCulture) * scale);
+        }
+        return new(names.ToArray(), rates.ToArray(), samples.ToArray());
+    }
+    [LibraryImport("libc")] private static partial int host_processor_info(uint host, int flavor, uint* count, nint* data, uint* words);
+    [LibraryImport("libc")] private static partial int vm_deallocate(uint task, nint address, nuint size);
+    private static CpuPage CpuMac()
+    {
+        byte* label = stackalloc byte[256]; nuint size = 256;
+        string model = sysctlbyname("machdep.cpu.brand_string", label, &size, 0, 0) == 0 ? Marshal.PtrToStringUTF8((nint)label) ?? "" : "";
+        ulong hz = 0; size = 8; if (sysctlbyname("hw.cpufrequency", &hz, &size, 0, 0) != 0) hz = 0;
+        uint task = process.MachTask.Value;
+        uint host = mach_host_self(), count = 0, words = 0;
+        nint address = 0;
+        try
+        {
+            if (host_processor_info(host, 2, &count, &address, &words) != 0 || words != count * 4 || address == 0)
+                throw new IOException("host_processor_info failed");
+            var models = new string[count];
+            var speeds = new uint[count];
+            var times = new double[count * 5];
+            double rate = sysconf(3);
+            double scale = 1000.0 / (rate > 0 ? rate : 100.0);
+            uint* data = (uint*)address;
+            for (int i = 0; i < count; i++)
+            {
+                models[i] = model;
+                speeds[i] = (uint)(hz / 1_000_000);
+                int j = i * 4, k = i * 5;
+                times[k] = data[j] * scale;
+                times[k + 1] = data[j + 3] * scale;
+                times[k + 2] = data[j + 1] * scale;
+                times[k + 3] = data[j + 2] * scale;
+            }
+            return new(models, speeds, times);
+        }
+        finally
+        {
+            if (address != 0) _ = vm_deallocate(task, address, (nuint)words * 4);
+            _ = mach_port_deallocate(task, host);
+        }
+    }
+}

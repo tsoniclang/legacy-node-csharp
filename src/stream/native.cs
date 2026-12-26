@@ -5,11 +5,13 @@ using FileHandle = fs_handle.FileHandleHandle;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 public static partial class stream_native
 {
     public sealed class NativeStream
     {
+        internal System.Collections.Generic.HashSet<DescriptorWait>? Waits;
         internal string? Path;
         internal string Flags = "r";
         internal uint Mode;
@@ -17,6 +19,7 @@ public static partial class stream_native
         internal FileHandle? File;
         internal CancellationTokenRegistration OpeningCleanup;
         internal int? Descriptor;
+        internal SafeFileHandle? OwnedFd;
         internal long? Position;
         internal long? End;
         internal uint Count = 65536;
@@ -32,10 +35,10 @@ public static partial class stream_native
         internal bool Paused, Closed;
         internal Adoption(NativeStream state, bool owns) { State = state; Owns = owns; }
     }
-    [StructLayout(LayoutKind.Sequential)] private struct PollFd { internal int Fd; internal short Events, Returned; }
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial int poll(PollFd* fds, nuint count, int timeout);
     [LibraryImport("libc", SetLastError = true)] private static unsafe partial nint read(int fd, void* buffer, nuint count);
     [LibraryImport("libc", SetLastError = true)] private static unsafe partial nint write(int fd, void* buffer, nuint count);
+    internal static NativeStream childPipe(SafeFileHandle owned) =>
+        new() { Descriptor = checked((int)owned.DangerousGetHandle()), OwnedFd = owned, Auto = true };
     internal static NativeStream standard(int fd) => new() { Descriptor = fd };
     public static NativeStream fileRequest(string path, string flags, uint mode, bool autoClose) =>
         new() { Path = path, Flags = flags, Mode = mode, Auto = autoClose };
@@ -46,11 +49,12 @@ public static partial class stream_native
         file.Count = Math.Max(1, count);
     }
     public static Adoption adopt(NativeStream stream, bool owns) => new(stream, owns);
-    public static int? standardDescriptor(Adoption port) => port.State.Descriptor;
+    public static int? standardDescriptor(Adoption port) => port.State.OwnedFd == null ? port.State.Descriptor : null;
     public static bool regular(Adoption port) => !port.State.Descriptor.HasValue;
     public static bool opening(Adoption port) => port.State.Path is not null;
     private static void Notify(NativeStream s)
     {
+        if (s.Waits != null) foreach (var wait in s.Waits) wait.Wake();
         var old = s.Changed;
         s.Changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         old.TrySetResult();
@@ -95,7 +99,7 @@ public static partial class stream_native
     }
     public static Task waitOpen(Adoption port) => Until(port.State, static s => s.Path is null);
     public static bool ended(Adoption port) => port.State.Eof || port.State.Closed || port.Closed;
-    public static void pause(Adoption port, bool paused) { port.Paused = paused; if (!paused) Notify(port.State); }
+    public static void pause(Adoption port, bool paused) { port.Paused = paused; Notify(port.State); }
     public static void detach(Adoption port) { Notify(port.State); }
     public static bool startRead(Adoption port, bool ahead)
     {
@@ -126,56 +130,30 @@ public static partial class stream_native
         else { if (s.Position.HasValue) s.Position += data.Length; s.Ready = data; }
         Notify(s);
     }
-    private static unsafe bool Ready(int fd, short events, int timeout)
-    {
-        PollFd item = new() { Fd = fd, Events = events };
-        while (true)
-        {
-            if (poll(&item, 1, timeout) >= 0) return item.Returned != 0;
-            int error = Marshal.GetLastPInvokeError();
-            if (error != 4) throw HostError.Failure(error, "stream");
-        }
-    }
     public static unsafe byte[]? takeBytes(Adoption port)
     {
         var s = port.State;
         if (s.Error is not null) throw new IOException(s.Error);
         if (port.Closed || port.Paused || s.Closed || s.Eof) return null;
-        if (s.Descriptor == 0 && Ready(0, 1, 0))
+        if (s.Descriptor is int fd && DescriptorWait.Ready(fd, 1))
         {
-            var data = new byte[checked((int)s.Count)];
+            var data = GC.AllocateUninitializedArray<byte>(checked((int)s.Count));
             fixed (byte* p = data)
             {
                 nint n;
-                do { n = read(0, p, (nuint)data.Length); } while (n < 0 && Marshal.GetLastPInvokeError() == 4);
+                do { n = read(fd, p, (nuint)data.Length); } while (n < 0 && Marshal.GetLastPInvokeError() == 4);
                 if (n < 0)
                 {
                     int error = Marshal.GetLastPInvokeError();
                     if (error == (OperatingSystem.IsMacOS() ? 35 : 11)) return null;
                     throw HostError.Failure(error, "stream");
                 }
-                if (n == 0) { s.Eof = true; return null; }
+                if (n == 0) { s.Eof = true; if (s.Auto) closePort(port); return null; }
                 Array.Resize(ref data, checked((int)n));
                 return data;
             }
         }
         var result = s.Ready; s.Ready = null; return result;
-    }
-    private static async Task PollAsync(Adoption port, short events)
-    {
-        var loop = ProgramDispatch.Current;
-        var ending = ProgramDispatch.End(loop);
-        while (!ending.IsCancellationRequested && !ended(port))
-        {
-            if (port.Paused)
-            {
-                await Until(port.State, s => port.Closed || !port.Paused);
-                continue;
-            }
-            int fd = port.State.Descriptor ?? throw Closed();
-            if (await Task.Run(() => Ready(fd, events, 100), ending)) return;
-        }
-        ending.ThrowIfCancellationRequested();
     }
     public static Task waitRead(Adoption port) => port.State.Descriptor.HasValue
         ? PollAsync(port, 1) : Until(port.State, s => port.Closed || s.Eof || !port.Paused && s.Ready is not null);
@@ -206,7 +184,7 @@ public static partial class stream_native
     {
         int fd = port.State.Descriptor ?? throw Closed();
         if (offset > data.Length) throw Closed();
-        if (!Ready(fd, 4, 0)) return 0;
+        if (!DescriptorWait.Ready(fd, 4)) return 0;
         var part = data[(int)offset..];
         if (part.Length > 4096) part = part[..4096];
         fixed (byte* p = part)
@@ -242,5 +220,6 @@ public static partial class stream_native
         s.Closed = true;
         s.File?.closeQuietly(); s.File = null; s.Ready = null; s.Path = null;
         Notify(s);
+        s.OwnedFd?.Dispose(); s.OwnedFd = null;
     }
 }

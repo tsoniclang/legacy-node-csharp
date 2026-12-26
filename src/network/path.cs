@@ -1,32 +1,50 @@
 using System;
-using System.ComponentModel;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 public static partial class network_socket
 {
-    // Bind with an endpoint whose cleanup we own. The framework's Unix endpoint
-    // removes by name alone and could remove a replacement after a rename.
-    internal sealed partial class BoundPath(UnixDomainSocketEndPoint endpoint, string path) : EndPoint
+    // The framework's Unix endpoint removes by name alone. Keep the directory
+    // alive across rename, and unlink only the socket we actually bound.
+    internal sealed partial class BoundPath : EndPoint
     {
-        private readonly string fullPath = Path.GetFullPath(path);
-        private (ulong Device, ulong Inode) identity;
+        private readonly UnixDomainSocketEndPoint endpoint;
+        private readonly SafeFileHandle directory;
+        private readonly string name;
+        private (ulong Device, ulong Inode)? identity;
+
+        internal BoundPath(UnixDomainSocketEndPoint point, string path)
+        {
+            endpoint = point;
+            name = Path.GetFileName(path);
+            string? folder = Path.GetDirectoryName(path);
+            // O_DIRECTORY | O_CLOEXEC, plus O_PATH on Linux. No creation mode.
+            int flags = OperatingSystem.IsMacOS() ? 0x1100000 : 0x290000;
+            int fd = open(string.IsNullOrEmpty(folder) ? "." : folder, flags);
+            if (fd < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "open");
+            directory = new SafeFileHandle(fd, ownsHandle: true);
+        }
 
         public override AddressFamily AddressFamily => AddressFamily.Unix;
         public override SocketAddress Serialize() => endpoint.Serialize();
         public override EndPoint Create(SocketAddress address) => endpoint.Create(address);
 
         [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-        private static unsafe partial int lstat(string path, ulong* info);
+        private static partial int open(string folder, int flags);
+        [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
+        private static unsafe partial int fstatat(SafeFileHandle folder, string name, ulong* info, int flags);
+        [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
+        private static partial int unlinkat(SafeFileHandle folder, string name, int flags);
 
         private unsafe (ulong, ulong)? Identity()
         {
-            // Linux x64 and Darwin arm64 use 144-byte stat records, with different mode offsets.
+            // Both Linux x64 and Darwin arm64 use 144-byte stat records.
             ulong* info = stackalloc ulong[18];
-            if (lstat(fullPath, info) != 0) return null;
             bool mac = OperatingSystem.IsMacOS();
+            if (fstatat(directory, name, info, mac ? 0x20 : 0x100) != 0) return null;
             ulong mode = mac ? info[0] >> 32 : info[3];
             if ((mode & 0xf000) != 0xc000) return null;
             return (mac ? info[0] & uint.MaxValue : info[0], info[1]);
@@ -37,10 +55,11 @@ public static partial class network_socket
 
         internal void Release()
         {
-            if (Identity() != identity) return;
-            try { File.Delete(fullPath); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            try
+            {
+                if (identity != null && Identity() == identity) _ = unlinkat(directory, name, 0);
+            }
+            finally { directory.Dispose(); }
         }
     }
 }
