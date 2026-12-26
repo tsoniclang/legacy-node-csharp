@@ -49,7 +49,7 @@ public static unsafe partial class streams_compression
     private static class Zlib
     {
         private static bool Darwin => OperatingSystem.IsMacOS();
-        internal static nint Version() => Darwin ? Mac.Version() : Linux.Version();
+        private static nint Version() => Darwin ? Mac.Version() : Linux.Version();
         internal static int Dictionary(ZStream* s, byte* data, uint length, bool decode) =>
             decode ? (Darwin ? Mac.InflateDictionary(s, data, length) : Linux.InflateDictionary(s, data, length))
                    : (Darwin ? Mac.DeflateDictionary(s, data, length) : Linux.DeflateDictionary(s, data, length));
@@ -58,12 +58,17 @@ public static unsafe partial class streams_compression
         internal static int Deflate(ZStream* s, int mode) => Darwin ? Mac.Deflate(s, mode) : Linux.Deflate(s, mode);
         internal static int InflateEnd(ZStream* s) => Darwin ? Mac.InflateEnd(s) : Linux.InflateEnd(s);
         internal static int DeflateEnd(ZStream* s) => Darwin ? Mac.DeflateEnd(s) : Linux.DeflateEnd(s);
-        internal static int InflateInit(ZStream* s, int window, nint version, int size) =>
-            Darwin ? Mac.InflateInit(s, window, version, size) : Linux.InflateInit(s, window, version, size);
-        internal static int DeflateInit(ZStream* s, int window, nint version, int size, int level, int memory, int strategy) =>
-            Darwin ? Mac.DeflateInit(s, level, 8, window, memory, strategy, version, size)
-                   : Linux.DeflateInit(s, level, 8, window, memory, strategy, version, size);
+        internal static int InflateInit(ZStream* s, int window) =>
+            Darwin ? Mac.InflateInit(s, window, Version(), sizeof(ZStream))
+                   : Linux.InflateInit(s, window, Version(), sizeof(ZStream));
+
+        internal static int DeflateInit(ZStream* s, int window, DeflateSettings options) =>
+            Darwin ? Mac.DeflateInit(s, options.Level, 8, window, options.Memory, options.Strategy, Version(), sizeof(ZStream))
+                   : Linux.DeflateInit(s, options.Level, 8, window, options.Memory, options.Strategy, Version(), sizeof(ZStream));
     }
+
+    internal readonly record struct DeflateSettings(int Level, int Memory, int Strategy);
+    internal readonly record struct CodecOptions(int Window, DeflateSettings Deflate, int Flush, int Finish, int Chunk);
 
     public sealed class NativeCodec : IDisposable
     {
@@ -76,22 +81,24 @@ public static unsafe partial class streams_compression
         private readonly byte[]? dictionary;
         private readonly int flushMode, finishMode;
         private bool boundary, padding, disposed = true;
-        internal NativeCodec(int window, bool decode, bool members) : this(window, decode, members, -1, 8, 0, 0, 4, 65536, null, true) { }
-        internal NativeCodec(int window, bool decode, bool members, int level, int memory, int strategy, int flush, int finish, int chunk, byte[]? dictionary, bool strict = false)
+        internal NativeCodec(int window, bool decode, bool members)
+            : this(new CodecOptions(window, new(-1, 8, 0), 0, 4, 65536), decode, members, null, true) { }
+
+        internal NativeCodec(CodecOptions options, bool decode, bool members, byte[]? dictionary, bool strict = false)
         {
+            var (window, deflate, flush, finish, chunk) = options;
+            var (level, memory, strategy) = deflate;
             if (chunk <= 0 || level < -1 || level > 9 || memory < 1 || memory > 9 || strategy < 0 || strategy > 4 || flush < 0 || flush > 5 || finish < 0 || finish > 5)
                 throw new ArgumentOutOfRangeException(nameof(chunk));
             this.strict = strict; this.chunk = chunk; this.dictionary = dictionary; flushMode = flush; finishMode = finish;
             if (members && (!decode || window < 16 || window > 31)) throw new ArgumentException("Multiple members require a gzip decoder");
             this.decode = decode; this.members = members; detect = decode && window >= 32 && window <= 47;
-            IntPtr version = Zlib.Version();
-            int size = sizeof(ZStream);
             // zlib records the address of this structure between calls.
-            stream = (ZStream*)NativeMemory.AllocZeroed((nuint)size);
+            stream = (ZStream*)NativeMemory.AllocZeroed((nuint)sizeof(ZStream));
             try
             {
-                int status = decode ? Zlib.InflateInit(stream, window, version, size)
-                                    : Zlib.DeflateInit(stream, window, version, size, level, memory, strategy);
+                int status = decode ? Zlib.InflateInit(stream, window)
+                                    : Zlib.DeflateInit(stream, window, deflate);
                 if (status != 0) throw new InvalidDataException($"Z_STREAM_ERROR: zlib initialization failed: {status}");
                 disposed = false;
                 if (dictionary is { Length: > 0 } && ((!decode && window <= 15) || (decode && window < 0))) SetDictionary();

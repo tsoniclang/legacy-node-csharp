@@ -463,8 +463,9 @@ internal static unsafe partial class CryptoEvp
         }
     }
 
-    internal static byte[] Gcm(ReadOnlySpan<byte> key, ReadOnlySpan<byte> iv, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> data, int tagSize, bool encrypt)
+    internal static byte[] Gcm(ReadOnlySpan<byte> key, ReadOnlySpan<byte> iv, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> data, (int TagSize, bool Encrypt) mode)
     {
+        var (tagSize, encrypt) = mode;
         Start();
         if (tagSize is not (4 or 8 or 12 or 13 or 14 or 15 or 16))
             throw new ArgumentException("Invalid GCM tag size");

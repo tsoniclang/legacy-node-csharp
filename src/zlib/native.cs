@@ -54,9 +54,11 @@ public static class zlib_native
                 "deflate" or "inflate" => bits,
                 _ => throw new ArgumentException("ERR_INVALID_ARG_VALUE: The compression method is not supported")
             };
-            return new streams_compression.NativeCodec(bits, read, options.Method == "gunzip",
-                Range(options.Level ?? -1, -1, 9), Range(options.Memory ?? 8, 1, 9), Range(options.Strategy ?? 0, 0, 4), Range(options.Flush ?? 0, 0, 5),
-                Range(options.Finish ?? 4, 0, 5), options.Chunk, dictionary);
+            var deflate = new streams_compression.DeflateSettings(
+                Range(options.Level ?? -1, -1, 9), Range(options.Memory ?? 8, 1, 9), Range(options.Strategy ?? 0, 0, 4));
+            var settings = new streams_compression.CodecOptions(bits, deflate,
+                Range(options.Flush ?? 0, 0, 5), Range(options.Finish ?? 4, 0, 5), options.Chunk);
+            return new streams_compression.NativeCodec(settings, read, options.Method == "gunzip", dictionary);
         }
         internal void Advance(byte[]? data, bool final)
         {
