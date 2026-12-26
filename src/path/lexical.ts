@@ -1,3 +1,31 @@
+// What the rules of both kinds of path share.
+import { ParsedPath } from "./parts";
+
+// The extension of a last part, with its point.
+export function extensionOf(name: string): string {
+    if (name === "..") return "";
+    const dot = name.findLast(".");
+    if (dot === null || dot === name.start) return "";
+    return name.slice(dot);
+}
+
+// The text a ParsedPath formats to, with the separator of one path syntax.
+export function formatted(path: ParsedPath, separator: string): string {
+    const dir = path.dir.isEmpty ? path.root : path.dir;
+    let base = path.base;
+    if (base.isEmpty) {
+        let ext = path.ext;
+        if (!ext.isEmpty && !ext.startsWith(".")) ext = "." + ext;
+        base = path.name + ext;
+    }
+    if (dir.isEmpty) return base;
+    if (dir === path.root) return dir + base;
+    return dir + separator + base;
+}
+
+// Compact complete UTF-8 components into their original byte buffer. Only
+// ASCII slash and dot have syntax. The write cursor never passes the read
+// cursor. A root slash and leading relative parents cannot be popped.
 export function reduced(path: string, above: boolean, rooted: boolean, trailing: boolean): string {
     let bytes = path.toBytes();
     const root: uint32 = rooted ? 1 : 0;

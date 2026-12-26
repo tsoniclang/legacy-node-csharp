@@ -4,8 +4,8 @@ using System.Text.Unicode;
 
 public static class @buffer
 {
-    public static ulong maxLengthNative() => uint.MaxValue;
-    public static uint stringMaxLengthNative() => uint.MaxValue;
+    public static ulong maxLengthNative() => (ulong)Array.MaxLength;
+    public static uint stringMaxLengthNative() => 0x3fffffdf;
 
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
     private static readonly Encoding StrictUtf16 = new UnicodeEncoding(false, false, true);

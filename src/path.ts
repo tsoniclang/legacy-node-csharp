@@ -1,5 +1,10 @@
-import { reduced, withoutSuffix } from "./path/lexical";
-import { cwd } from "./process";
+// The rules of Node for paths with "/". Nothing here reads the file system or depends on a platform.
+import { ParsedPath } from "./path/parts";
+import { extensionOf, formatted, reduced, withoutSuffix } from "./path/lexical";
+import { matchesGlobFor } from "./path/glob";
+import { workingFolder as cwd } from "./system/context";
+
+export { ParsedPath } from "./path/parts";
 
 export function basename(path: string): string { return basename(path, ""); }
 
@@ -7,6 +12,8 @@ export function basename(path: string, suffix: string): string {
     const end = trimmed(path);
     return withoutSuffix(path, partStart(path, end), end, suffix);
 }
+
+export function delimiter(): string { return ":"; }
 
 export function dirname(path: string): string {
     if (path.isEmpty) return ".";
@@ -17,6 +24,10 @@ export function dirname(path: string): string {
     if (absolute && (path.start.next() ?? path.start) === before) return "//";
     return path.slice(path.start, before);
 }
+
+export function extname(path: string): string { return extensionOf(basename(path)); }
+
+export function format(path: ParsedPath): string { return formatted(path, "/"); }
 
 export function isAbsolute(path: string): boolean { return path.startsWith("/"); }
 
@@ -29,6 +40,10 @@ export function join(...parts: Slice<string>): string {
     return normalize(used.join("/"));
 }
 
+export function matchesGlob(path: string, pattern: string): boolean {
+    return matchesGlobFor(path, pattern, false);
+}
+
 export function normalize(path: string): string {
     if (path.isEmpty) return ".";
     const absolute = path.startsWith("/");
@@ -36,6 +51,35 @@ export function normalize(path: string): string {
     const result = reduced(path, !absolute, absolute, trailing);
     if (result.isEmpty) return trailing ? "./" : ".";
     return result;
+}
+
+export function parse(path: string): ParsedPath {
+    if (path.isEmpty) return new ParsedPath("", "", "", "", "");
+    const absolute = path.startsWith("/");
+    const root = absolute ? "/" : "";
+    const end = trimmed(path);
+    if (end === path.start) {
+        return new ParsedPath(root, absolute ? "/" : "", "", "", "");
+    }
+    const start = partStart(path, end);
+    const base = path.slice(start, end);
+    const ext = extensionOf(base);
+    let name = base;
+    if (!ext.isEmpty) {
+        const dot = base.findLast(".");
+        if (dot !== null) name = base.slice(base.start, dot);
+    }
+    let dir = "";
+    if (start !== path.start) {
+        const before = start.previous();
+        if (before !== null) {
+            if (before === path.start) dir = absolute ? "/" : "";
+            else dir = path.slice(path.start, before);
+        }
+    } else if (absolute) {
+        dir = "/";
+    }
+    return new ParsedPath(root, dir, base, ext, name);
 }
 
 export function relative(from: string, to: string): string {
@@ -54,6 +98,11 @@ export function relative(from: string, to: string): string {
 
 export function resolve(...parts: Slice<string>): string { return resolveAll(parts); }
 
+export function sep(): string { return "/"; }
+
+export function toNamespacedPath(path: string): string { return path; }
+
+// Where the part that ends at `end` begins.
 function partStart(path: string, end: Position): Position {
     let place = end;
     while (true) {

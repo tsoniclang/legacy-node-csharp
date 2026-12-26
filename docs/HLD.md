@@ -11,3 +11,9 @@ Share the program dispatcher and timer handle with globals. An interval stores u
 ## Buffer
 
 Use the block encoders on canonical input. Buffer accepts mixed base64 alphabets and ignores non-digits before the first pad. Transcoding replaces high ASCII with the replacement scalar except when widening to UTF-16. A malformed Unicode source fails when converting directly between UTF-8 and UTF-16.
+
+The [CLR string limit](https://github.com/dotnet/runtime/blob/main/src/libraries/System.Private.CoreLib/src/System/String.cs) is 0x3fffffdf UTF-16 units. Report Array.MaxLength for byte buffers. These are the carriers that cross the .NET provider boundary.
+
+## Paths and program context
+
+Use the portable POSIX and Windows path algorithms. Working directory is a live process property. Environment reads and child snapshots share one locked table. A worker checks both the peer process of its inherited socket and the actual parent before taking the channel once. Process.WaitForExitAsync watches that parent until the program loop ends.
