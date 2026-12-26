@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 #nullable enable
 using System;
 using System.Collections.Generic;
@@ -115,11 +116,46 @@ public static unsafe partial class @dns_native
             throw new ArgumentException("ERR_INVALID_ARG_VALUE: Invalid local address");
         r.V4 = a; r.V6 = b;
     }
+    private static string Server(string entry)
+    {
+        static ArgumentException Invalid() => new("ERR_INVALID_IP_ADDRESS: Invalid DNS server address");
+        if (entry.Length == 0 || entry.Contains('\0')) throw Invalid();
+        string host = entry;
+        string? port = null;
+        if (entry[0] == '[')
+        {
+            int end = entry.IndexOf(']');
+            if (end < 0) throw Invalid();
+            host = entry[1..end];
+            if (end + 1 < entry.Length)
+            {
+                if (entry[end + 1] != ':') throw Invalid();
+                port = entry[(end + 2)..];
+            }
+        }
+        else if (entry.IndexOf(':') >= 0 && entry.IndexOf(':') == entry.LastIndexOf(':'))
+        {
+            int split = entry.IndexOf(':');
+            host = entry[..split];
+            port = entry[(split + 1)..];
+        }
+        var address = network_address.numericAddress(host, 0, 0) ?? throw Invalid();
+        if (entry[0] == '[' && network_address.addressFamily(address) != 6) throw Invalid();
+        if (port == null) return host;
+        if (port.Length == 0 || !port.All(char.IsAsciiDigit)) throw Invalid();
+        if (!ushort.TryParse(port, out ushort number))
+            throw new ArgumentException("ERR_SOCKET_BAD_PORT: Port must be in range 0 to 65535");
+        if (number == 0) return host;
+        return network_address.addressFamily(address) == 6 ? $"[{host}]:{number}" : $"{host}:{number}";
+    }
+
     public static void resolverSetServersNative(ResolverRef resolver, ReadOnlySpan<string> servers)
     {
-        string[] values = servers.ToArray();
-        foreach (string item in values) if (item.Length == 0 || item.Contains(',') || item.Contains('\0')) throw new ArgumentException("ERR_INVALID_IP_ADDRESS: Invalid DNS server address");
-        using var candidate = new Channel(resolver); candidate.Set(values); resolver.Servers = values;
+        string[] values = new string[servers.Length];
+        for (int i = 0; i < servers.Length; i++) values[i] = Server(servers[i]);
+        using var candidate = new Channel(resolver);
+        candidate.Set(values);
+        resolver.Servers = values;
     }
     private static string Reverse(string text)
     {

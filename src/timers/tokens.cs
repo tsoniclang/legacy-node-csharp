@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using NativeTimer = timers_handles.NativeTimer;
 
 public static class timers_tokens

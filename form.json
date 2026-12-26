@@ -1,6 +1,6 @@
 {
     "node-mojo": {
-        "commit": "ccfffc02d5683188a41896cba3c120118bc74065",
+        "commit": "27767182394ef89b9896da205cb21bc8a1107f28",
         "files": [
             "src/assert.ts",
             "src/assert/strict.ts",
@@ -252,7 +252,7 @@
         ]
     },
     "globals-csharp": {
-        "commit": "8990e19f5d976f623c54318ac3b4a9d2c4806a25",
+        "commit": "d449b3c1757fe144cd6960e912cd7ba368738d06",
         "files": [
             "src/crypto/evp.cs",
             "src/crypto/evp_native.cs",

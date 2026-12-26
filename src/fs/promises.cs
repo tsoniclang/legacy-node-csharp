@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 #nullable enable
 using System.Threading.Tasks;
 

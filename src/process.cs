@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -32,7 +33,13 @@ public static partial class @process
     public static int parentNumber() => getppid();
     public static uint userNumber(bool effective) => effective ? geteuid() : getuid();
     public static uint groupNumber(bool effective) => effective ? getegid() : getgid();
-    public static void changeDirectory(string path) => Environment.CurrentDirectory = path;
+    [LibraryImport("libc", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int chdir(string path);
+    public static void changeDirectory(string path)
+    {
+        if (path.Contains('\0')) throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in path");
+        if (chdir(path) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "chdir");
+    }
     public static string executablePath() => Environment.ProcessPath ?? throw new InvalidOperationException("Process path is unavailable");
     public static string[] environmentNames() => ProcessEnvironment.Names();
     public static void setVariable(string name, string value) => ProcessEnvironment.Change(name, value);

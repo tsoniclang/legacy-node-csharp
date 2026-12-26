@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using Microsoft.Win32.SafeHandles;
 
 public static partial class @stream_native

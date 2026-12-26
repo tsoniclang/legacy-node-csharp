@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 using System.Net;
 using System.Net.Sockets;

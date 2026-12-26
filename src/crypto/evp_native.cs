@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System.Runtime.InteropServices;
 
 internal static unsafe partial class CryptoEvpNative

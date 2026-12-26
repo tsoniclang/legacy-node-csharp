@@ -1,8 +1,10 @@
+namespace tsonic.node_csharp;
 using System;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using static network_address;
 
@@ -17,6 +19,7 @@ public static partial class network_socket
         internal Task? Connecting;
         internal Task<int>? Sending;
         internal bool Listener;
+        internal NativeAddress? DatagramPeer;
         internal SocketException? ReadFailure;
         internal Socket? Accepted;
         internal IDisposable? Transport { get; set; }
@@ -58,7 +61,13 @@ public static partial class network_socket
         {
             var domain = family switch { 4 => AddressFamily.InterNetwork, 6 => AddressFamily.InterNetworkV6,
                 _ => AddressFamily.Unix };
-            return new(new Socket(domain, datagram ? SocketType.Dgram : SocketType.Stream, ProtocolType.Unspecified));
+            var socket = new Socket(domain, datagram ? SocketType.Dgram : SocketType.Stream, ProtocolType.Unspecified);
+            try
+            {
+                if (family == 6 && Socket.OSSupportsIPv4) socket.DualMode = true;
+                return new(socket);
+            }
+            catch { socket.Dispose(); throw; }
         }
         catch (SocketException e) { throw HostError.Socket(e); }
     }
@@ -93,7 +102,9 @@ public static partial class network_socket
     }
 
     public static NativeAddress socketName(NativeSocket sock, bool peer) =>
-        new((peer ? sock.Raw.RemoteEndPoint : sock.Raw.LocalEndPoint)
+        peer && sock.Raw.SocketType == SocketType.Dgram
+        ? sock.DatagramPeer ?? throw new IOException("ENOTCONN: No socket address")
+        : new((peer ? sock.Raw.RemoteEndPoint : sock.Raw.LocalEndPoint)
             ?? throw new IOException("ENOTCONN: No socket address"));
 
     public static void socketListen(NativeSocket sock, int backlog)
@@ -126,6 +137,11 @@ public static partial class network_socket
     {
         try
         {
+            if (sock.Raw.SocketType == SocketType.Dgram)
+            {
+                DatagramConnect(sock, address);
+                return true;
+            }
             var task = sock.Raw.ConnectAsync(address.Point);
             if (task.IsCompletedSuccessfully) return true;
             sock.Connecting = task;
@@ -141,7 +157,20 @@ public static partial class network_socket
         task?.GetAwaiter().GetResult();
     }
 
-    public static void socketDisconnect(NativeSocket sock) => sock.Raw.Disconnect(true);
+    // Disconnect(true) replaces the descriptor and cancels a pending receive.
+    // Use the datagram address family change on the existing descriptor instead.
+    [LibraryImport("libc", EntryPoint = "connect", SetLastError = true)]
+    private static unsafe partial int Connect(SafeSocketHandle fd, byte* address, uint size);
+    private static unsafe void DatagramConnect(NativeSocket sock, NativeAddress? peer)
+    {
+        var fd = sock.Raw.SafeHandle;
+        var address = peer?.Point.Serialize() ?? new SocketAddress(AddressFamily.Unspecified, 16);
+        fixed (byte* data = address.Buffer.Span)
+            if (Connect(fd, data, (uint)address.Size) != 0)
+                throw HostError.Failure(Marshal.GetLastPInvokeError(), "connect");
+        sock.DatagramPeer = peer;
+    }
+    public static void socketDisconnect(NativeSocket sock) => DatagramConnect(sock, null);
     public static void socketEnd(NativeSocket sock, bool closing)
     {
         try { sock.Raw.Shutdown(SocketShutdown.Send); }
@@ -151,6 +180,7 @@ public static partial class network_socket
 
     public static async Task socketDelay(uint milliseconds)
     {
+        if (milliseconds == 0) { await Task.Yield(); return; }
         while (milliseconds > int.MaxValue)
         {
             await Task.Delay(int.MaxValue).ConfigureAwait(false);

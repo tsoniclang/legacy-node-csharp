@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 using System.Text;
 internal static class CryptoHashProbe

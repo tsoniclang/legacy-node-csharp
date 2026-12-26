@@ -100,3 +100,16 @@ Poll the Linux process descriptor or Darwin process event with the same
 waiter used by the pipes. The synchronous pump services input, output,
 errors, exit and a single deadline together. A pipe goes to its stream or
 stays with the collector. Reaping the process does not discard its output.
+
+## Provider namespace
+
+All native source files declare `tsonic.node_csharp`. The package name determines the namespace. Pinned native sources agree byte for byte after this line. Provider handles remain local to the package that created them.
+
+Keep the deadline active through output collection, including after the
+direct child exits. A timeout or an output limit retires only the pipes
+still owned by the collector. One read buffer serves both output streams.
+
+Validate each DNS server as a single IP literal and optional decimal port
+before replacing the resolver list. Datagram disconnect changes the peer
+on the existing socket and leaves the receiving task active. IPv6 sockets
+start in dual-stack mode where available unless the caller opts out.

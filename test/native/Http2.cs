@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 using static http2_engine;
 internal static class Http2Probe

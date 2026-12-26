@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using static network_context;
 
 public static class tls_handles

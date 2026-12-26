@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 using System.IO.Pipes;
 using System.Threading;

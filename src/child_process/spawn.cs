@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -97,7 +98,7 @@ internal static unsafe partial class ChildSpawn
                 foreach (string text in values)
                 {
                     if (text.Contains('\0'))
-                        throw new ArgumentException("NUL in process argument");
+                        throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in process argument");
                     memory.Add(Marshal.StringToCoTaskMemUTF8(text));
                 }
 
@@ -152,12 +153,12 @@ internal static unsafe partial class ChildSpawn
     {
         int id = -1;
         if (path.Contains('\0'))
-            throw new ArgumentException("NUL in search path");
+            throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in search path");
         using var args = new Strings(plan.Arguments);
         using var environment = new Strings(plan.Environment is null ? ProcessEnvironment.Snapshot().Select(static pair => pair.Key + "=" + pair.Value) : plan.Environment);
         fixed (nint* argv = args.Pointers, env = environment.Pointers)
         {
-            bool denied = false;
+            bool denied = false, notDirectory = false;
             foreach (string folder in plan.File.Contains('/') ? new[]
             {
                 ""
@@ -175,7 +176,9 @@ internal static unsafe partial class ChildSpawn
 
                 if (code == 13)
                     denied = true;
-                else if (code != 2 && code != 20)
+                else if (code == 20)
+                    notDirectory = true;
+                else if (code != 2)
                 {
                     pid = -1;
                     return code;
@@ -183,7 +186,7 @@ internal static unsafe partial class ChildSpawn
             }
 
             pid = -1;
-            return denied ? 13 : 2;
+            return denied ? 13 : notDirectory && (plan.Cwd != null || plan.File.Contains('/')) ? 20 : 2;
         }
     }
 

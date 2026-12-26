@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 using System.Threading;
 using P = perf_hooks_samples;

@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 
 public static class @net_options

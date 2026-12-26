@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 #nullable enable
 using System;
 using System.Collections.Generic;
@@ -43,7 +44,7 @@ public static partial class @child_process_system
             foreach (string arg in args)
             {
                 if (arg.Contains('\0'))
-                    throw new ArgumentException("NUL in argument");
+                    throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in argument");
                 Arguments.Add(arg);
             }
         }
@@ -59,6 +60,7 @@ public static partial class @child_process_system
         internal SafeFileHandle? Monitor;
         internal CancellationTokenRegistration Cleanup;
         internal readonly SafeFileHandle? [] Pipes = new SafeFileHandle? [3];
+        internal byte[]? Scratch;
         internal readonly MemoryStream[] Output = [new(), new()];
         internal readonly HashSet<DescriptorWait> MonitorWaits = [];
         internal readonly HashSet<DescriptorWait>[] PipeWaits = [[], [], []];
@@ -75,7 +77,7 @@ public static partial class @child_process_system
     {
         foreach (string s in entries)
             if (s.Contains('\0'))
-                throw new ArgumentException("NUL in environment");
+                throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in environment");
         p.Environment = entries.ToArray();
     }
 
@@ -227,7 +229,18 @@ public static partial class @child_process_system
 
     public static void expired(NativeChild c)
     {
-        _ = sendSignal(c, c.Signal);
+        try { _ = sendSignal(c, c.Signal); }
+        finally
+        {
+            // Public spawn streams have already moved out of these slots.
+            for (int i = 0; i < c.Pipes.Length; i++)
+            {
+                foreach (var wait in c.PipeWaits[i]) wait.Wake();
+                c.Pipes[i]?.Dispose();
+                c.Pipes[i] = null;
+            }
+            ReleaseIfDone(c);
+        }
     }
 
     private static async Task Wait(SafeFileHandle? fd, short events, HashSet<DescriptorWait> waits)
@@ -276,7 +289,7 @@ public static partial class @child_process_system
             return true;
         var output = c.Output[index - 1];
         int room = checked((int)Math.Min(65536L, (long)c.Limit - output.Length + 1));
-        byte[] block = new byte[room];
+        byte[] block = c.Scratch ??= new byte[room];
         nint n;
         fixed (byte* p = block)
         {
@@ -301,10 +314,11 @@ public static partial class @child_process_system
         if (accepted != count)
         {
             c.Error ??= "ENOBUFS";
-            _ = sendSignal(c, c.Signal);
+            expired(c);
+            return true;
         }
 
-        if (n == 0 || accepted != count)
+        if (n == 0)
         {
             foreach (var wait in c.PipeWaits[index])
                 wait.Wake();
@@ -372,7 +386,7 @@ public static partial class @child_process_system
             while (c.Monitor is not null || c.Pipes[1] is not null || c.Pipes[2] is not null)
             {
                 Prepare(c, fds, offset == input.Length);
-                int delay = deadline == 0 || c.Monitor is null ? -1 : (int)Math.Clamp(deadline - Environment.TickCount64, 0, int.MaxValue);
+                int delay = deadline == 0 ? -1 : (int)Math.Clamp(deadline - Environment.TickCount64, 0, int.MaxValue);
                 if (delay == 0)
                 {
                     deadline = 0;

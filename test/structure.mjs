@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
+const namespaceLine = "namespace tsonic.node_csharp;\n";
 const bytes = file => readFileSync(new URL(file, root));
 const manifest = JSON.parse(bytes("tsonic.json"));
 const pinned = JSON.parse(bytes("form.json"));
@@ -14,7 +15,15 @@ for (const [repo, {commit, files: paths}] of Object.entries(pinned)) {
     const dir = fileURLToPath(existsSync(sibling) ? sibling : new URL("../../speed-hana/" + repo, root));
     const git = (...args) => execFileSync("git", ["-C", dir, ...args]);
     assert.match(commit, /^[0-9a-f]{40}$/);
-    for (const file of paths) assert(bytes(file).equals(git("show", commit + ":" + file)), file);
+    for (const file of paths) {
+        const source = git("show", commit + ":" + file);
+        const local = bytes(file);
+        if (repo === "globals-csharp" && file.endsWith(".cs")) {
+            const header = "namespace tsonic.globals_csharp;\n";
+            assert(source.toString().startsWith(header), file);
+            assert(local.subarray(namespaceLine.length).equals(source.subarray(header.length)), file);
+        } else assert(local.equals(source), file);
+    }
     if (repo === "globals-csharp") {
         const network = git("ls-tree", "-r", "--name-only", commit, "src/network").toString()
             .split("\n").filter(f => f.endsWith(".cs")).sort();
@@ -25,7 +34,10 @@ for (const [repo, {commit, files: paths}] of Object.entries(pinned)) {
 for (const name of manifest.internal) assert(files.includes("src/" + name + ".ts"), name);
 for (const path of files) {
     const text = bytes(path).toString();
-    if (path.endsWith(".cs")) assert(text.trimEnd().split("\n").length <= 600, path);
+    if (path.endsWith(".cs")) {
+        assert(text.startsWith(namespaceLine), path);
+        assert(text.trimEnd().split("\n").length <= 600, path);
+    }
     if (!path.endsWith(".rules.json")) continue;
     const stem = path.slice(0, -11);
     for (const ext of [".ts", ".cs"]) assert(existsSync(new URL(stem + ext, root)), path);

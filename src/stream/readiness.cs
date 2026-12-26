@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System.Threading.Tasks;
 
 public static partial class stream_native

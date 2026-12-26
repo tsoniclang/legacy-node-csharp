@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System;
 using D = string_decoder.NativeDecoder;
 public static class DecoderProbe

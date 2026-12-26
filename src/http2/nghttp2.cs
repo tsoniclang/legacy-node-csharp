@@ -1,3 +1,4 @@
+namespace tsonic.node_csharp;
 using System.Runtime.InteropServices;
 
 public static unsafe partial class http2_engine
