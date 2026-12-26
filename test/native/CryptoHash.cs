@@ -24,6 +24,12 @@ internal static class CryptoHashProbe
         if (crypto_native.scryptBytes(abc, abc, 13, new(1024, 8, 1, null)).Length != 13) throw new Exception("scrypt");
         foreach (string hash in new[] { "sha256", "sha224" })
         {
+            try
+            {
+                crypto_native.hkdfSyncNative(hash, abc, abc, abc, hash == "sha256" ? 8161u : 7141u);
+                throw new Exception("HKDF length");
+            }
+            catch (ArgumentException e) when (e.Message.StartsWith("ERR_CRYPTO_INVALID_KEYLEN:")) { }
             byte[] password = (byte[])abc.Clone();
             byte[] derived = crypto_native.pbkdf2Native(password, abc, 2, 17, hash).GetAwaiter().GetResult();
             if (derived.Length != 17 || password is not [0, 0, 0]) throw new Exception("PBKDF2");

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using static CryptoEvpNative;
@@ -7,6 +6,7 @@ using static CryptoEvpNative;
 internal static unsafe partial class CryptoEvpNative
 {
     [LibraryImport(Library)] internal static partial int EVP_CIPHER_get_key_length(nint cipher);
+    [LibraryImport(Library)] internal static partial int EVP_CIPHER_get_block_size(nint cipher);
     [LibraryImport(Library)] internal static partial int EVP_CIPHER_get_iv_length(nint cipher);
     [LibraryImport(Library)] internal static partial ulong EVP_CIPHER_get_flags(nint cipher);
     [LibraryImport(Library)] internal static partial int EVP_CIPHER_CTX_set_padding(nint ctx, int pad);
@@ -29,8 +29,7 @@ public static partial class crypto_state
     public abstract unsafe class Transform : SafeHandle
     {
         private readonly bool encrypt, authenticated;
-        private readonly List<byte[]> pending = [];
-        private int total;
+        private readonly int blockSize;
         private byte[]? tag;
         private bool tagged;
         public override bool IsInvalid => handle == IntPtr.Zero;
@@ -49,6 +48,8 @@ public static partial class crypto_state
             {
                 if (key.Length != EVP_CIPHER_get_key_length(cipher))
                     throw new ArgumentException("ERR_CRYPTO_INVALID_KEYLEN: Invalid key length");
+                blockSize = EVP_CIPHER_get_block_size(cipher);
+                if (blockSize < 1 || blockSize > 32) throw new CryptographicException("Invalid cipher block size");
                 authenticated = (EVP_CIPHER_get_flags(cipher) & 0x200000UL) != 0;
                 if (authenticated ? iv.IsEmpty : iv.Length != EVP_CIPHER_get_iv_length(cipher))
                     throw new ArgumentException("ERR_CRYPTO_INVALID_IV: Invalid initialization vector");
@@ -98,23 +99,24 @@ public static partial class crypto_state
         internal byte[] Update(ReadOnlySpan<byte> bytes)
         {
             CryptoEvp.Start();
-            byte[] output = new byte[checked(bytes.Length + 32)];
+            int capacity = blockSize == 1 ? bytes.Length : checked(bytes.Length + blockSize);
+            byte[] output = GC.AllocateUninitializedArray<byte>(capacity);
             try
             {
                 int written;
+                byte scratch;
                 fixed (byte* src = bytes, dest = output)
-                    CryptoEvp.Check(EVP_CipherUpdate(Active, dest, &written, src, bytes.Length), "Cipher update");
-                var chunk = output.AsSpan(0, written);
-                if (authenticated && !encrypt)
-                {
-                    total = checked(total + written);
-                    if (written > 0) pending.Add(chunk.ToArray());
-                    return [];
-                }
-                return chunk.ToArray();
+                    CryptoEvp.Check(EVP_CipherUpdate(Active, dest == null ? &scratch : dest, &written, src, bytes.Length), "Cipher update");
+                if (written != output.Length) Array.Resize(ref output, written);
+                return output;
             }
-            catch { Dispose(); throw; }
-            finally { CryptographicOperations.ZeroMemory(output); GC.KeepAlive(this); }
+            catch
+            {
+                if (!encrypt) CryptographicOperations.ZeroMemory(output);
+                Dispose();
+                throw;
+            }
+            finally { GC.KeepAlive(this); }
         }
 
         internal byte[] Finish()
@@ -134,23 +136,13 @@ public static partial class crypto_state
                     fixed (byte* bytes = saved) Control(0x10, saved.Length, (nint)bytes);
                     tag = saved;
                 }
-                byte[] result = new byte[checked(total + length)];
-                int offset = 0;
-                foreach (byte[] chunk in pending)
-                {
-                    chunk.CopyTo(result, offset);
-                    offset += chunk.Length;
-                }
-                tail[..length].CopyTo(result.AsSpan(total));
-                return result;
+                return tail[..length].ToArray();
             }
             finally { CryptographicOperations.ZeroMemory(tail); Dispose(); }
         }
 
         protected override bool ReleaseHandle()
         {
-            foreach (byte[] chunk in pending) CryptographicOperations.ZeroMemory(chunk);
-            pending.Clear();
             EVP_CIPHER_CTX_free(handle);
             return true;
         }

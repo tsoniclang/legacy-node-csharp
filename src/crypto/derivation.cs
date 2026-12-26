@@ -28,12 +28,24 @@ public static partial class crypto_native
     {
         return await Task.Run(() => { try { return pbkdf2SyncNative(password, salt, iterations, keylen, digest); } finally { CryptographicOperations.ZeroMemory(password); } });
     }
+    internal static void CheckHkdfLength(int length, int digestBytes)
+    {
+        if (digestBytes <= 0 || length > 255L * digestBytes)
+            throw new ArgumentException("ERR_CRYPTO_INVALID_KEYLEN: Invalid key length");
+    }
+
     public static byte[] hkdfSyncNative(string digest, ReadOnlySpan<byte> key, ReadOnlySpan<byte> salt, ReadOnlySpan<byte> info, uint length)
     {
-        if (length > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(length));
-        if (info.Length > 1024 || length > 255 * 64) throw new ArgumentException("ERR_OUT_OF_RANGE: Invalid HKDF length");
+        if (info.Length > 1024) throw new ArgumentException("ERR_OUT_OF_RANGE: Invalid HKDF info length");
+        if (length > int.MaxValue) throw new ArgumentException("ERR_CRYPTO_INVALID_KEYLEN: Invalid key length");
         if (HashName(digest) is not { } name)
             return CryptoEvpNative.Hkdf(key, salt, info, (int)length, digest);
+        int digestBytes = name.Name switch
+        {
+            "SHA1" => 20, "SHA256" or "SHA3-256" => 32, "SHA384" or "SHA3-384" => 48,
+            "SHA512" or "SHA3-512" => 64, "MD5" => 16, _ => throw new ArgumentException("ERR_CRYPTO_INVALID_DIGEST")
+        };
+        CheckHkdfLength((int)length, digestBytes);
         if (length == 0) return [];
         byte[] output = new byte[(int)length];
         try { HKDF.DeriveKey(name, key, output, salt, info); }
@@ -97,6 +109,14 @@ internal static unsafe partial class CryptoEvpNative
         if (digest.Contains('\0')) throw new CryptographicException("Invalid digest");
         byte[] algorithm = System.Text.Encoding.UTF8.GetBytes(digest + '\0');
         byte[] method = "HKDF\0"u8.ToArray(), aName = "digest\0"u8.ToArray(), kName = "key\0"u8.ToArray(), sName = "salt\0"u8.ToArray(), iName = "info\0"u8.ToArray();
+        fixed (byte* a = algorithm)
+        {
+            nint md = EVP_MD_fetch(0, a, 0);
+            if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + digest);
+            try { crypto_native.CheckHkdfLength(size, EVP_MD_get_size(md)); }
+            finally { EVP_MD_free(md); }
+        }
+        if (size == 0) return [];
         byte[] result = new byte[size];
         fixed (byte* m = method, a = algorithm, an = aName, kn = kName, sn = sName, inn = iName, k = key, s = salt, inf = info, output = result)
         {

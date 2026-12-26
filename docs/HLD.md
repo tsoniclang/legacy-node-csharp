@@ -52,7 +52,7 @@ HTTP/2 uses LibraryImport for nghttp2 1.69 or later. A SafeHandle releases the s
 
 ## Crypto
 
-Share the OpenSSL entry points and key ownership code with globals. The selected algorithm determines the provider before any operation. Use IncrementalHash for the .NET digests and HMAC, managed key and agreement APIs for RSA and named EC keys and the host random source. Use OpenSSL 3 for algorithm enumeration, other digests, scrypt, key types outside these APIs and incremental modes that require the Node combination of padding, AAD, tag and finalization. Hold authenticated decryption output until finalization verifies the tag. A finished handle cannot accept more input.
+Share the OpenSSL entry points and key ownership code with globals. The selected algorithm determines the provider before any operation. Use IncrementalHash for the .NET digests and HMAC, managed key and agreement APIs for RSA and named EC keys and the host random source. Use OpenSSL 3 for algorithm enumeration, other digests, scrypt, key types outside these APIs and incremental modes that require the Node combination of padding, AAD, tag and finalization. Stream decrypted bytes from update and require a successful final call before treating them as authenticated. A finished handle cannot accept more input.
 
 ## Native dependencies
 

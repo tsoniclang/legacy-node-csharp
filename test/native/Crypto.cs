@@ -61,7 +61,7 @@ internal static class Crypto
             byte[] part = decipherUpdateDataNative(receiver, encoded);
             if (auth)
             {
-                if (part.Length != 0) throw new Exception("unverified plaintext");
+                if (part.Length != plain.Length) throw new Exception("missing streaming output");
                 byte[] tag = cipherGetAuthTagNative(sender);
                 if (bad) tag[0] ^= 1;
                 decipherSetAuthTagNative(receiver, tag);
