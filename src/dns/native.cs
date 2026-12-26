@@ -12,10 +12,6 @@ using System.Threading.Tasks;
 
 public static unsafe partial class @dns_native
 {
-    private static class Library
-    {
-        internal static readonly int Initialised = DnsCares.Init(3);
-    }
     private static readonly string[] Errors = "ENODATA EFORMERR ESERVFAIL ENOTFOUND ENOTIMP EREFUSED EBADQUERY EBADNAME EBADFAMILY EBADRESP ECONNREFUSED ETIMEOUT EOF EFILE ENOMEM EDESTRUCTION EBADSTR EBADFLAGS ENONAME EBADHINTS ENOTINITIALIZED ELOADIPHLPAPI EADDRGETNETWORKPARAMS ECANCELLED ESERVICE ENOSERVER".Split(' ');
     private static void Check(int code)
     { if (code != 0) throw new InvalidOperationException($"{(code > 0 && code <= Errors.Length ? Errors[code - 1] : "EUNKNOWN")}: DNS query failed"); }
@@ -51,7 +47,7 @@ public static unsafe partial class @dns_native
         internal nint Pointer;
         internal Channel(ResolverRef resolver, nint context = 0)
         {
-            Check(Library.Initialised);
+            Check(DnsCares.Ensure());
             var options = new DnsCares.Options { Timeout = resolver.Timeout, Tries = resolver.Tries, EventSystem = 0 };
             nint channel = 0;
             int mask = 4 | (resolver.Timeout >= 0 ? 8192 : 0);

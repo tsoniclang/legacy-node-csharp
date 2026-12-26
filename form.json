@@ -206,7 +206,7 @@
         ]
     },
     "globals-csharp": {
-        "commit": "6b7464ece265c413f10ec09bd0f8cbe6e9532cc6",
+        "commit": "9520eed863367fd6c1bd6c573b6414d0dd968671",
         "files": [
             "src/crypto/evp.cs",
             "src/crypto/evp_native.cs",
@@ -220,6 +220,7 @@
             "src/network/pool.cs",
             "src/network/socket.cs",
             "src/network/tls.cs",
+            "src/system/Bundled.cs",
             "src/system/Dispatch.cs",
             "src/system/HostError.cs",
             "src/system/Kept.cs",

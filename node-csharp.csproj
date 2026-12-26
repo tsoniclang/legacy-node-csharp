@@ -9,8 +9,18 @@
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ProviderRid>$(RuntimeIdentifier)</ProviderRid>
+    <ProviderRid Condition="'$(ProviderRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</ProviderRid>
+    <GlobalsProvider>../globals-csharp</GlobalsProvider>
+    <GlobalsProvider Condition="Exists('node_modules/@tsonic/globals-csharp')">node_modules/@tsonic/globals-csharp</GlobalsProvider>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
+    <Content Include="runtimes/$(ProviderRid)/native/libcares.*;runtimes/$(ProviderRid)/native/libnghttp2.*"
+             Exclude="runtimes/$(ProviderRid)/native/*.json" Link="%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(GlobalsProvider)/runtimes/$(ProviderRid)/native/libcrypto.3.dylib"
+             Condition="Exists('$(GlobalsProvider)/runtimes/$(ProviderRid)/native/libcrypto.3.dylib')"
+             Link="libcrypto.3.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

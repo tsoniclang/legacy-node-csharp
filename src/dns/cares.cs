@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-internal static unsafe class DnsCares
+internal static unsafe partial class DnsCares
 {
     [StructLayout(LayoutKind.Sequential)] internal struct Options
     {
@@ -19,34 +19,76 @@ internal static unsafe class DnsCares
         internal ushort RetryChance;
         internal nuint RetryDelay;
     }
-    private static readonly nint Library = NativeLibrary.Load(OperatingSystem.IsMacOS() ? "libcares.2.dylib" : "libcares.so.2");
-    private static nint Symbol(string name) => NativeLibrary.GetExport(Library, name);
-    internal static readonly delegate* unmanaged[Cdecl]<int,int> Init = (delegate* unmanaged[Cdecl]<int,int>)Symbol("ares_library_init");
-    internal static readonly delegate* unmanaged[Cdecl]<nint*,Options*,int,int> Open = (delegate* unmanaged[Cdecl]<nint*,Options*,int,int>)Symbol("ares_init_options");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,void> Destroy = (delegate* unmanaged[Cdecl]<nint,void>)Symbol("ares_destroy");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,int,int,void> Process =
-        (delegate* unmanaged[Cdecl]<nint,int,int,void>)Symbol("ares_process_fd");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,nint,long*,nint> Timeout =
-        (delegate* unmanaged[Cdecl]<nint,nint,long*,nint>)Symbol("ares_timeout");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,byte*,int> SetServers = (delegate* unmanaged[Cdecl]<nint,byte*,int>)Symbol("ares_set_servers_csv");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,nint> GetServers = (delegate* unmanaged[Cdecl]<nint,nint>)Symbol("ares_get_servers_csv");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,void> FreeString = (delegate* unmanaged[Cdecl]<nint,void>)Symbol("ares_free_string");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,void> SetIp4 = (delegate* unmanaged[Cdecl]<nint,uint,void>)Symbol("ares_set_local_ip4");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,byte*,void> SetIp6 = (delegate* unmanaged[Cdecl]<nint,byte*,void>)Symbol("ares_set_local_ip6");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,byte*,int,int,delegate* unmanaged[Cdecl]<nint,int,nuint,nint,void>,nint,ushort*,int> Query = (delegate* unmanaged[Cdecl]<nint,byte*,int,int,delegate* unmanaged[Cdecl]<nint,int,nuint,nint,void>,nint,ushort*,int>)Symbol("ares_query_dnsrec");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,nint> Duplicate = (delegate* unmanaged[Cdecl]<nint,nint>)Symbol("ares_dns_record_duplicate");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,void> FreeRecord = (delegate* unmanaged[Cdecl]<nint,void>)Symbol("ares_dns_record_destroy");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,int,nuint> Count = (delegate* unmanaged[Cdecl]<nint,int,nuint>)Symbol("ares_dns_record_rr_cnt");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,int,nuint,nint> Record = (delegate* unmanaged[Cdecl]<nint,int,nuint,nint>)Symbol("ares_dns_record_rr_get_const");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint> Kind = (delegate* unmanaged[Cdecl]<nint,uint>)Symbol("ares_dns_rr_get_type");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint> Ttl = (delegate* unmanaged[Cdecl]<nint,uint>)Symbol("ares_dns_rr_get_ttl");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,byte> Get8 = (delegate* unmanaged[Cdecl]<nint,uint,byte>)Symbol("ares_dns_rr_get_u8");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,ushort> Get16 = (delegate* unmanaged[Cdecl]<nint,uint,ushort>)Symbol("ares_dns_rr_get_u16");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,uint> Get32 = (delegate* unmanaged[Cdecl]<nint,uint,uint>)Symbol("ares_dns_rr_get_u32");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,nint> GetString = (delegate* unmanaged[Cdecl]<nint,uint,nint>)Symbol("ares_dns_rr_get_str");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,nint> GetAddr = (delegate* unmanaged[Cdecl]<nint,uint,nint>)Symbol("ares_dns_rr_get_addr");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,nint> GetAddr6 = (delegate* unmanaged[Cdecl]<nint,uint,nint>)Symbol("ares_dns_rr_get_addr6");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,nuint*,nint> GetBinary = (delegate* unmanaged[Cdecl]<nint,uint,nuint*,nint>)Symbol("ares_dns_rr_get_bin");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,nuint> CountBinary = (delegate* unmanaged[Cdecl]<nint,uint,nuint>)Symbol("ares_dns_rr_get_abin_cnt");
-    internal static readonly delegate* unmanaged[Cdecl]<nint,uint,nuint,nuint*,nint> GetBinaryAt = (delegate* unmanaged[Cdecl]<nint,uint,nuint,nuint*,nint>)Symbol("ares_dns_rr_get_abin");
+#if TSONIC_MACOS
+    private const string Library = "libcares.2.dylib";
+#else
+    private const string Library = "libcares.so.2";
+#endif
+
+    private static readonly object gate = new();
+    private static bool initialized;
+
+    internal static int Ensure()
+    {
+        lock (gate)
+        {
+            if (initialized) return 0;
+            Bundled.Require(Library, "DNS record lookup");
+            int status = Init(3);
+            initialized = status == 0;
+            return status;
+        }
+    }
+    [LibraryImport(Library, EntryPoint = "ares_library_init")]
+    internal static partial int Init(int a0);
+    [LibraryImport(Library, EntryPoint = "ares_init_options")]
+    internal static partial int Open(nint* a0, Options* a1, int a2);
+    [LibraryImport(Library, EntryPoint = "ares_destroy")]
+    internal static partial void Destroy(nint a0);
+    [LibraryImport(Library, EntryPoint = "ares_process_fd")]
+    internal static partial void Process(nint a0, int a1, int a2);
+    [LibraryImport(Library, EntryPoint = "ares_timeout")]
+    internal static partial nint Timeout(nint a0, nint a1, long* a2);
+    [LibraryImport(Library, EntryPoint = "ares_set_servers_csv")]
+    internal static partial int SetServers(nint a0, byte* a1);
+    [LibraryImport(Library, EntryPoint = "ares_get_servers_csv")]
+    internal static partial nint GetServers(nint a0);
+    [LibraryImport(Library, EntryPoint = "ares_free_string")]
+    internal static partial void FreeString(nint a0);
+    [LibraryImport(Library, EntryPoint = "ares_set_local_ip4")]
+    internal static partial void SetIp4(nint a0, uint a1);
+    [LibraryImport(Library, EntryPoint = "ares_set_local_ip6")]
+    internal static partial void SetIp6(nint a0, byte* a1);
+    [LibraryImport(Library, EntryPoint = "ares_query_dnsrec")]
+    internal static partial int Query(nint a0, byte* a1, int a2, int a3, delegate* unmanaged[Cdecl]<nint,int,nuint,nint,void> a4, nint a5, ushort* a6);
+    [LibraryImport(Library, EntryPoint = "ares_dns_record_duplicate")]
+    internal static partial nint Duplicate(nint a0);
+    [LibraryImport(Library, EntryPoint = "ares_dns_record_destroy")]
+    internal static partial void FreeRecord(nint a0);
+    [LibraryImport(Library, EntryPoint = "ares_dns_record_rr_cnt")]
+    internal static partial nuint Count(nint a0, int a1);
+    [LibraryImport(Library, EntryPoint = "ares_dns_record_rr_get_const")]
+    internal static partial nint Record(nint a0, int a1, nuint a2);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_type")]
+    internal static partial uint Kind(nint a0);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_ttl")]
+    internal static partial uint Ttl(nint a0);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_u8")]
+    internal static partial byte Get8(nint a0, uint a1);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_u16")]
+    internal static partial ushort Get16(nint a0, uint a1);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_u32")]
+    internal static partial uint Get32(nint a0, uint a1);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_str")]
+    internal static partial nint GetString(nint a0, uint a1);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_addr")]
+    internal static partial nint GetAddr(nint a0, uint a1);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_addr6")]
+    internal static partial nint GetAddr6(nint a0, uint a1);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_bin")]
+    internal static partial nint GetBinary(nint a0, uint a1, nuint* a2);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_abin_cnt")]
+    internal static partial nuint CountBinary(nint a0, uint a1);
+    [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_abin")]
+    internal static partial nint GetBinaryAt(nint a0, uint a1, nuint a2, nuint* a3);
 }

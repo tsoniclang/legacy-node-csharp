@@ -19,6 +19,7 @@ public static unsafe partial class http2_engine
 
         internal NativeSession(bool server, uint maximum, uint limit) : base(0, true)
         {
+            Bundled.Require(Library, "HTTP/2");
             if (version(0x014500) == 0)
                 throw new InvalidOperationException("ERR_HTTP2_SESSION_ERROR: libnghttp2 1.69 or later is required");
             Data = new(limit);
@@ -121,7 +122,8 @@ public static unsafe partial class http2_engine
             output.Write(new ReadOnlySpan<byte>(p, checked((int)n)));
         }
         GC.KeepAlive(s);
-        return output.ToArray();
+        if (output.Length == 0) return [];
+        return output.Capacity == output.Length ? output.GetBuffer() : output.ToArray();
     }
     public static NativeEvent? nativeNext(NativeSession s) => s.Data.Events.TryDequeue(out var e) ? new(e) : null;
     public static uint eventKind(NativeEvent e) => e.Value.Kind;

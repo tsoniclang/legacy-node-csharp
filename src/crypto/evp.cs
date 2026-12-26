@@ -58,9 +58,10 @@ internal static unsafe partial class CryptoEvp
     {
         try
         {
+            if (OperatingSystem.IsMacOS()) Bundled.Require(Library, operation);
             ERR_clear_error();
         }
-        catch (Exception error)when (error is DllNotFoundException or EntryPointNotFoundException)
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
         {
             throw new PlatformNotSupportedException($"{operation} requires OpenSSL 3 ({Library})", error);
         }

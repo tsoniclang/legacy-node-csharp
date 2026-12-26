@@ -56,7 +56,7 @@ Share the OpenSSL entry points and key ownership code with globals. The selected
 
 ## Native dependencies
 
-Ship c-ares and nghttp2 1.69 or later with the npm package for Linux x64 and macOS arm64. Ship OpenSSL 3 libcrypto for macOS arm64 with both library packages. Linux uses the system libcrypto.so.3. The package build verifies pinned source hashes, builds the shared libraries and includes the upstream licences. A security release of OpenSSL requires a new release of both packages.
+Ship c-ares and nghttp2 1.69 or later with the npm package for Linux x64 and macOS arm64. For macOS arm64 take OpenSSL 3 libcrypto from the globals-csharp dependency. Both projects copy the same source file so publishing a combined program produces one asset. Linux uses the system libcrypto.so.3. The package build verifies pinned source hashes, builds the shared libraries and includes the upstream licences. A security release of OpenSSL requires a new release of globals-csharp.
 
 The provider project selects runtimes/<rid>/native assets and copies them beside the program on build and publish, including NativeAOT. Resolve a bundled asset only there on first use and report the operation and file if absent. Users need no separate DNS or HTTP/2 installation.
 

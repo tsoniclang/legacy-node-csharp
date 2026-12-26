@@ -6,7 +6,7 @@ public static class timers_handles
     public sealed class NativeTimer
     {
         private readonly uint delay;
-        private readonly bool repeat;
+        private readonly bool repeat, retain;
         private readonly SynchronizationContext loop;
         private readonly Kept<Action> callback;
         private CancellationTokenRegistration shutdown;
@@ -25,11 +25,12 @@ public static class timers_handles
             else loop.OperationCompleted();
         }
 
-        internal NativeTimer(Action callback, uint delay, bool repeat)
+        internal NativeTimer(Action callback, uint delay, bool repeat, bool retain = false)
         {
             this.callback = new(callback);
             this.delay = delay;
             this.repeat = repeat;
+            this.retain = retain;
             loop = ProgramDispatch.Current;
             try
             {
@@ -71,10 +72,11 @@ public static class timers_handles
             timer?.Dispose();
             timer = null;
             if (remaining != 0) { Schedule(token, remaining); return; }
-            if (!repeat) Detach();
+            bool last = !repeat && !retain;
+            if (last) Detach();
             try
             {
-                callback.Call(static call => call(), !repeat);
+                callback.Call(static call => call(), last);
                 if (repeat && generation == token) Refresh();
             }
             catch
@@ -86,8 +88,16 @@ public static class timers_handles
 
         internal void Cancel()
         {
+            if (Cancelled) return;
             Cancelled = true;
-            Stop();
+            if (retain && !Closed)
+            {
+                // WebSocket cancellation occurs under the state lock. Closing
+                // the callback target re-enters that lock from Activity.drop.
+                ++generation;
+                loop.Post(static state => ((NativeTimer)state!).Stop(), this);
+            }
+            else Stop();
         }
 
         private void Detach()

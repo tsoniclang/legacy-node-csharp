@@ -91,9 +91,9 @@ static class NodeHand
                 {
                     using var output = new MemoryStream();
                     using (var encoder = new GZipStream(output, CompressionLevel.Optimal, true)) encoder.Write(data);
-                    if (output.GetBuffer()[0] != 31 || output.GetBuffer()[1] != 139)
-                        throw new InvalidDataException();
-                    total += output.Length;
+                    byte[] bytes = output.ToArray();
+                    if (bytes[0] != 31 || bytes[1] != 139) throw new InvalidDataException();
+                    total += bytes.Length;
                 }
                 break;
             case "url" or "path":
