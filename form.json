@@ -1,1 +1,30 @@
-{}
+{
+    "node-mojo": {
+        "commit": "ccfffc02d5683188a41896cba3c120118bc74065",
+        "files": [
+            "src/buffer.rules.json",
+            "src/buffer.ts",
+            "src/buffer/encoding.ts",
+            "src/string_decoder.rules.json",
+            "src/string_decoder.ts",
+            "src/text/join.rules.json",
+            "src/text/join.ts",
+            "src/timers.rules.json",
+            "src/timers.ts",
+            "src/timers/promises.ts",
+            "src/timers/tokens.rules.json",
+            "src/timers/tokens.ts",
+            "src/timers/wait.rules.json",
+            "src/timers/wait.ts"
+        ]
+    },
+    "globals-csharp": {
+        "commit": "d92015fd2c1c99ca36f25190488a3224fe451c52",
+        "files": [
+            "src/system/Dispatch.cs",
+            "src/text/base64.cs",
+            "src/text/join.cs",
+            "src/timers/handles.cs"
+        ]
+    }
+}

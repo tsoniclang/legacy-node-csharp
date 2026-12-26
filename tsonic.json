@@ -4,8 +4,12 @@
         "csharp"
     ],
     "internal": [
+        "buffer/encoding",
         "fs/options",
         "fs/stats",
-        "path/lexical"
+        "path/lexical",
+        "text/join",
+        "timers/tokens",
+        "timers/wait"
     ]
 }
