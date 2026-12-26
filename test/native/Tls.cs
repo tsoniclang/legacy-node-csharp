@@ -33,12 +33,38 @@ internal static class Tls
         socketBind(server, numericAddress("127.0.0.1", 0, 0)!);
         socketListen(server, 3);
         await EarlyClose(server, client);
+        var untrusted = tlsContext(false, false, true, 0x303, 0x304);
+        await RejectPeer(server, plain, untrusted, "localhost", "DEPTH_ZERO_SELF_SIGNED_CERT");
+        await RejectPeer(server, plain, client, "wrong.example", "ERR_TLS_CERT_ALTNAME_INVALID");
         await Connect(server, plain, client, true);
         await Connect(server, mutual, identity, false);
         await Connect(server, mutual, identity, false);
         try { await Connect(server, mutual, client, false); }
         catch (AuthenticationException) { return; }
         throw new Exception("A client without a certificate was accepted");
+    }
+
+    private static async Task RejectPeer(NativeSocket server, NativeContext settings, NativeContext context,
+        string identity, string code)
+    {
+        using var client = socketOpen(4, false);
+        if (!socketStart(client, socketName(server, false))) await socketWritable(client);
+        socketConnected(client);
+        await socketReadable(server);
+        using var peer = socketAccept(server)!;
+        var outgoing = tlsSession(context, client, false);
+        var incoming = tlsSession(settings, peer, false);
+        tlsName(outgoing, identity, "localhost");
+        var accept = tlsHandshake(incoming);
+        try { await tlsHandshake(outgoing); throw new Exception("Unexpected trust"); }
+        catch (AuthenticationException error) when (error.Message.StartsWith(code + ":", StringComparison.Ordinal)) { }
+        finally
+        {
+            socketClose(client);
+            try { await accept; }
+            catch (AuthenticationException) { }
+            catch (System.IO.IOException) { }
+        }
     }
 
     private static async Task EarlyClose(NativeSocket server, NativeContext context)

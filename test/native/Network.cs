@@ -14,6 +14,7 @@ internal static class Network
             throw new Exception("IPv4 shorthand");
         await Transport();
         await MissingEndpoint();
+        await UnixPeer();
         await Reset();
         await Tls.Check();
         Pool.Probe();
@@ -59,6 +60,25 @@ internal static class Network
         Invalid(() => socketMembership(udp, numericAddress("ff02::1", 0, 0)!, null, false));
         socketTTL(udp, 0, true);
         Unix();
+    }
+
+    private static async Task UnixPeer()
+    {
+        string suffix = Guid.NewGuid().ToString("N");
+        string path = ".temp/s" + suffix[..8];
+        string peer = ".temp/client-" + suffix;
+        using var server = socketOpen(0, false);
+        socketBind(server, unixAddress(path));
+        socketListen(server, 2);
+        Check(addressText(socketName(server, false)) == path);
+        var ready = socketReadable(server);
+        using var client = socketOpen(0, false);
+        socketBind(client, unixAddress(peer));
+        if (!socketStart(client, socketName(server, false))) await socketWritable(client);
+        socketConnected(client);
+        await ready;
+        using var accepted = socketAccept(server)!;
+        Check(addressText(socketName(accepted, true)) == peer);
     }
 
     private static async Task MissingEndpoint()

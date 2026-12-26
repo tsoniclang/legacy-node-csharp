@@ -79,6 +79,9 @@ public static partial class events_registry
             foreach (var ticket in List.ToArray())
             {
                 if (ticket.Key != key || ticket.Number?.Ended == true || ticket.Message?.Ended == true) continue;
+                // A private message listener can close its port. Only the other
+                // registrations can handle that nested close notification.
+                if (ticket.Active && key.Kind == Kind.Private) continue;
                 if (ticket.Active) throw new InvalidOperationException("Recursive listener invocation");
                 ticket.Active = true;
                 try { call(ticket); }

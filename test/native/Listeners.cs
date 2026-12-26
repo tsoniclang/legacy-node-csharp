@@ -36,8 +36,30 @@ internal sealed class Listeners : SynchronizationContext, IServiceProvider
         public void Dispose() => Ends++;
     }
 
+    private static void CloseInsideMessage()
+    {
+        long key = events_registry.privateKey();
+        int messages = 0, closes = 0;
+        events_registry.privateListener(key, kind =>
+        {
+            if (kind != 1) throw new Exception("Active message listener was reentered");
+            messages++;
+            try { events_registry.dispatchPrivate(key, 2); }
+            finally { events_registry.endPrivate(key); }
+        });
+        events_registry.privateListener(key, kind =>
+        {
+            if (kind != 2) throw new Exception("Delivery after close");
+            closes++;
+        });
+        events_registry.dispatchPrivate(key, 1);
+        events_registry.dispatchPrivate(key, 1);
+        if (messages != 1 || closes != 1) throw new Exception("Nested port close");
+    }
+
     private void Run()
     {
+        CloseInsideMessage();
         var callback = new Callback();
         long key = events_registry.privateKey();
         callback.Ticket = events_registry.privateListener(key, callback.Invoke);

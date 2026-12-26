@@ -22,6 +22,7 @@ public static class network_tls
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Task? Handshake;
         internal bool Authorized;
+        private string? rejection;
         internal ReadOnlyMemory<byte> Pending;
         internal string Identity = "";
         internal string Name = "";
@@ -53,7 +54,31 @@ public static class network_tls
                 else errors |= SslPolicyErrors.RemoteCertificateNameMismatch;
             }
             Authorized = cert != null && errors == SslPolicyErrors.None;
-            return Authorized || !Context.Strict || (Context.Server && !Context.Request);
+            if (Authorized || !Context.Strict || (Context.Server && !Context.Request)) return true;
+            // Capture the provider verdict while the callback still owns the chain.
+            rejection = CertificateFailure(chain, errors);
+            return false;
+        }
+
+        private static string? CertificateFailure(X509Chain? chain, SslPolicyErrors errors)
+        {
+            if (chain != null && errors.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors))
+            {
+                var elements = chain.ChainElements;
+                foreach (var status in chain.ChainStatus)
+                {
+                    if (status.Status.HasFlag(X509ChainStatusFlags.UntrustedRoot))
+                        return elements.Count == 1 ? "DEPTH_ZERO_SELF_SIGNED_CERT" : "SELF_SIGNED_CERT_IN_CHAIN";
+                    if (status.Status.HasFlag(X509ChainStatusFlags.PartialChain))
+                        return elements.Count == 1 ? "UNABLE_TO_VERIFY_LEAF_SIGNATURE" : "UNABLE_TO_GET_ISSUER_CERT_LOCALLY";
+                }
+                foreach (X509ChainElement element in elements)
+                    foreach (var status in element.ChainElementStatus)
+                        if (status.Status.HasFlag(X509ChainStatusFlags.NotTimeValid))
+                            return element.Certificate.NotBefore > DateTime.Now ? "CERT_NOT_YET_VALID" : "CERT_HAS_EXPIRED";
+                return null;
+            }
+            return errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch) ? "ERR_TLS_CERT_ALTNAME_INVALID" : null;
         }
 
         internal SslServerAuthenticationOptions ServerOptions(NativeContext selected)
@@ -77,6 +102,10 @@ public static class network_tls
         internal async Task Start()
         {
             try { await Authenticate().ConfigureAwait(false); }
+            catch (AuthenticationException error) when (rejection != null)
+            {
+                throw new AuthenticationException(rejection + ": " + error.Message, error);
+            }
             catch (IOException error) when (error.InnerException is SocketException cause)
             {
                 throw HostError.Socket(cause);

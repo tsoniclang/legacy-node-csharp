@@ -30,7 +30,16 @@ public static partial class network_socket
         }
 
         public override AddressFamily AddressFamily => AddressFamily.Unix;
-        public override SocketAddress Serialize() => endpoint.Serialize();
+        public override SocketAddress Serialize()
+        {
+            // Bind needs the exact path. Accept reuses this endpoint as the
+            // destination for a peer address, which can be longer than ours.
+            if (identity == null) return endpoint.Serialize();
+            var address = new SocketAddress(AddressFamily.Unix, SocketAddress.GetMaximumAddressSize(AddressFamily.Unix));
+            var local = endpoint.Serialize();
+            local.Buffer.Span[..local.Size].CopyTo(address.Buffer.Span);
+            return address;
+        }
         public override EndPoint Create(SocketAddress address) => endpoint.Create(address);
 
         [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
