@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 
-public static unsafe partial class network_address
+public static partial class network_address
 {
     public sealed class NativeAddress
     {
@@ -82,17 +82,17 @@ public static unsafe partial class network_address
     {
         internal int Flags, Family, Type, Protocol;
         internal uint Length;
-        internal byte* First;
-        internal byte* Second;
-        internal Info* Next;
+        internal unsafe byte* First;
+        internal unsafe byte* Second;
+        internal unsafe Info* Next;
     }
 
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int getaddrinfo(string host, string service, Info* hints, Info** head);
+    private unsafe static partial int getaddrinfo(string host, string service, in Info hints, Info** head);
     [LibraryImport("libc")]
-    private static partial void freeaddrinfo(Info* head);
+    private unsafe static partial void freeaddrinfo(Info* head);
     [LibraryImport("libc", SetLastError = true)]
-    private static partial int getnameinfo(byte* addr, uint length, byte* host, uint hlen, byte* service,
+    private static partial int getnameinfo(ReadOnlySpan<byte> addr, uint length, Span<byte> host, uint hlen, Span<byte> service,
         uint slen, int flags);
     [LibraryImport("libc")]
     private static partial nint gai_strerror(int error);
@@ -122,26 +122,30 @@ public static unsafe partial class network_address
             Flags = Mac ? 4096 | (flags & 7) | ((flags & 8) << 8) | ((flags & 16) << 4) | ((flags & 32) << 5)
                         : flags | 1024
         };
-        Info* head = null;
-        Check(getaddrinfo(host, port.ToString(CultureInfo.InvariantCulture), &hints, &head), "getaddrinfo");
-        try
+        // The returned list belongs to libc until freeaddrinfo.
+        unsafe
         {
-            List<NativeAddress> result = [];
-            for (var item = head; item != null; item = item->Next)
+            Info* head = null;
+            Check(getaddrinfo(host, port.ToString(CultureInfo.InvariantCulture), in hints, &head), "getaddrinfo");
+            try
             {
-                var addr = Mac ? item->Second : item->First;
-                if (addr == null) continue;
-                if (item->Family == 2 && item->Length >= 16)
-                    result.Add(new(new IPEndPoint(new IPAddress(new ReadOnlySpan<byte>(addr + 4, 4)), port)));
-                if (item->Family == V6 && item->Length >= 28)
+                List<NativeAddress> result = [];
+                for (var item = head; item != null; item = item->Next)
                 {
-                    var ip = new IPAddress(new ReadOnlySpan<byte>(addr + 8, 16), *(uint*)(addr + 24));
-                    result.Add(new(new IPEndPoint(ip, port)));
+                    var addr = Mac ? item->Second : item->First;
+                    if (addr == null) continue;
+                    if (item->Family == 2 && item->Length >= 16)
+                        result.Add(new(new IPEndPoint(new IPAddress(new ReadOnlySpan<byte>(addr + 4, 4)), port)));
+                    if (item->Family == V6 && item->Length >= 28)
+                    {
+                        var ip = new IPAddress(new ReadOnlySpan<byte>(addr + 8, 16), *(uint*)(addr + 24));
+                        result.Add(new(new IPEndPoint(ip, port)));
+                    }
                 }
+                return result.ToArray();
             }
-            return result.ToArray();
+            finally { if (head != null) freeaddrinfo(head); }
         }
-        finally { if (head != null) freeaddrinfo(head); }
     }
 
     public static Task<NativeAddress[]> resolveHost(string host, ushort port, int family, bool datagram, int flags) =>
@@ -150,10 +154,10 @@ public static unsafe partial class network_address
     public static Task<string[]> resolveService(NativeAddress address) => Task.Run(() =>
     {
         var addr = address.Point.Serialize();
-        byte* host = stackalloc byte[1025];
-        byte* service = stackalloc byte[64];
-        fixed (byte* bytes = addr.Buffer.Span)
-            Check(getnameinfo(bytes, (uint)addr.Size, host, 1025, service, 64, Mac ? 4 : 8), "getnameinfo");
-        return new[] { Marshal.PtrToStringUTF8((nint)host)!, Marshal.PtrToStringUTF8((nint)service)! };
+        Span<byte> host = stackalloc byte[1025];
+        Span<byte> service = stackalloc byte[64];
+        Check(getnameinfo(addr.Buffer.Span, (uint)addr.Size, host, 1025, service, 64, Mac ? 4 : 8), "getnameinfo");
+        return new[] { Encoding.UTF8.GetString(host[..host.IndexOf((byte)0)]),
+            Encoding.UTF8.GetString(service[..service.IndexOf((byte)0)]) };
     });
 }

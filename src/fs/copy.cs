@@ -23,7 +23,7 @@ public static class @fs_copy
     }
 }
 
-public static unsafe partial class @fs
+public static partial class @fs
 {
     private static bool SameFile(string source, string target, bool followSource, bool followTarget = false)
     {

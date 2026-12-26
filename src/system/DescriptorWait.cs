@@ -15,11 +15,11 @@ using Microsoft.Win32.SafeHandles;
 // pipe serve the program, including all child pipes and DNS timeouts.
 internal sealed partial class DescriptorWait
 {
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial int pipe(int* ends);
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial int pipe2(int* ends, int flags);
+    [LibraryImport("libc", SetLastError = true)] private static partial int pipe(Span<int> ends);
+    [LibraryImport("libc", SetLastError = true)] private static partial int pipe2(Span<int> ends, int flags);
     [LibraryImport("libc", SetLastError = true)] private static partial int ioctl(int fd, nuint command);
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial nint read(int fd, byte* data, nuint size);
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial nint write(int fd, byte* data, nuint size);
+    [LibraryImport("libc", SetLastError = true)] private static partial nint read(int fd, out byte data, nuint size);
+    [LibraryImport("libc", SetLastError = true)] private static partial nint write(int fd, in byte data, nuint size);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Interest
@@ -28,17 +28,14 @@ internal sealed partial class DescriptorWait
         internal short Events, Returned;
     }
     [LibraryImport("libc", SetLastError = true)]
-    private static unsafe partial int poll(Interest* fds, PollCount count, int timeout);
+    private static partial int poll(Span<Interest> fds, PollCount count, int timeout);
 
-    internal static unsafe bool Poll(Span<Interest> entries, int timeout)
+    internal static bool Poll(Span<Interest> entries, int timeout)
     {
-        fixed (Interest* items = entries)
-        {
-            if (poll(items, (PollCount)entries.Length, timeout) >= 0) return true;
-            int error = Marshal.GetLastPInvokeError();
-            if (error == 4) return false;
-            throw HostError.Failure(error, "poll");
-        }
+        if (poll(entries, (PollCount)entries.Length, timeout) >= 0) return true;
+        int error = Marshal.GetLastPInvokeError();
+        if (error == 4) return false;
+        throw HostError.Failure(error, "poll");
     }
 
     internal static bool Ready(int fd, short events)
@@ -134,12 +131,12 @@ internal sealed partial class DescriptorWait
         private bool signalled;
         private Interest[] buffer = new Interest[16];
 
-        internal unsafe Waiter(SynchronizationContext loop)
+        internal Waiter(SynchronizationContext loop)
         {
             Loop = loop;
             End = ProgramDispatch.End(loop);
             End.ThrowIfCancellationRequested();
-            int* ends = stackalloc int[2];
+            Span<int> ends = stackalloc int[2];
             bool mac = OperatingSystem.IsMacOS();
             if ((mac ? pipe(ends) : pipe2(ends, 0x80000)) != 0)
                 throw HostError.Failure(Marshal.GetLastPInvokeError(), "pipe");
@@ -174,13 +171,13 @@ internal sealed partial class DescriptorWait
             signalled = true;
         }
 
-        private unsafe void Transfer(bool sending)
+        private void Transfer(bool sending)
         {
             byte value = 1;
             while (true)
             {
-                nint count = sending ? write((int)writer.DangerousGetHandle(), &value, 1)
-                    : read((int)reader.DangerousGetHandle(), &value, 1);
+                nint count = sending ? write((int)writer.DangerousGetHandle(), in value, 1)
+                    : read((int)reader.DangerousGetHandle(), out value, 1);
                 if (count == 1) return;
                 int error = count < 0 ? Marshal.GetLastPInvokeError() : 5;
                 if (error != 4) throw HostError.Failure(error, "descriptor wake");

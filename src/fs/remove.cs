@@ -4,7 +4,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 
-public static unsafe partial class @fs
+public static partial class @fs
 {
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int open(string name, int flags);
@@ -55,10 +55,13 @@ public static unsafe partial class @fs
                 if (entry == 0)
                 { int code = Marshal.GetLastPInvokeError(); if (code != 0) throw Failure(path, code); break; }
                 int typeOffset = OperatingSystem.IsMacOS() ? 20 : 18;
-                byte kind = *((byte*)entry + typeOffset);
-                string name = Marshal.PtrToStringUTF8(entry + typeOffset + 1)!;
-                if (name is "." or "..") continue;
-                RemoveAt(fd, name, kind, Path.Combine(path, name), force);
+                unsafe
+                {
+                    byte kind = *((byte*)entry + typeOffset);
+                    string name = Marshal.PtrToStringUTF8(entry + typeOffset + 1)!;
+                    if (name is "." or "..") continue;
+                    RemoveAt(fd, name, kind, Path.Combine(path, name), force);
+                }
             }
         }
         finally { _ = closedir(stream); }
@@ -86,10 +89,10 @@ public static unsafe partial class @fs
     }
 }
 
-public static unsafe partial class @fs
+public static partial class @fs
 {
     [LibraryImport("libc", SetLastError = true)]
-    private static partial int fstatat(int fd, byte* name, ulong* data, int flags);
+    private unsafe static partial int fstatat(int fd, byte* name, Span<ulong> data, int flags);
 
     internal static (string[], byte[]) ReadDirectory(string path)
     {
@@ -102,7 +105,7 @@ public static unsafe partial class @fs
         if (stream == 0) { int code = Marshal.GetLastPInvokeError(); close(fd); throw Failure(path, code); }
         try
         {
-            ulong* info = stackalloc ulong[18];
+            Span<ulong> info = stackalloc ulong[18];
             while (true)
             {
                 nint entry = readdir(stream);
@@ -113,20 +116,24 @@ public static unsafe partial class @fs
                     break;
                 }
                 int index = mac ? 20 : 18;
-                byte kind = *((byte*)entry + index);
-                byte* name = (byte*)entry + index + 1;
-                var bytes = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(name);
-                if (bytes.SequenceEqual("."u8) || bytes.SequenceEqual(".."u8)) continue;
-                if (kind == 0)
+                unsafe
                 {
-                    CheckResult(fstatat(fd, name, info, mac ? 0x20 : 0x100), path);
-                    kind = (byte)(((mac ? info[0] >> 32 : info[3]) >> 12) & 15);
+                    byte kind = *((byte*)entry + index);
+                    // readdir owns the name until the next directory operation.
+                    byte* name = (byte*)entry + index + 1;
+                    var bytes = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(name);
+                    if (bytes.SequenceEqual("."u8) || bytes.SequenceEqual(".."u8)) continue;
+                    if (kind == 0)
+                    {
+                        CheckResult(fstatat(fd, name, info, mac ? 0x20 : 0x100), path);
+                        kind = (byte)(((mac ? info[0] >> 32 : info[3]) >> 12) & 15);
+                    }
+                    // readdir reuses the record. Share a block across names without bounding the whole directory.
+                    if (remaining.Length < bytes.Length) remaining = new byte[Math.Max(256, bytes.Length)];
+                    bytes.CopyTo(remaining.Span);
+                    entries.Add((remaining[..bytes.Length], kind));
+                    remaining = remaining[bytes.Length..];
                 }
-                // readdir reuses the record. Share a block across names without bounding the whole directory.
-                if (remaining.Length < bytes.Length) remaining = new byte[Math.Max(256, bytes.Length)];
-                bytes.CopyTo(remaining.Span);
-                entries.Add((remaining[..bytes.Length], kind));
-                remaining = remaining[bytes.Length..];
             }
         }
         finally { closedir(stream); }

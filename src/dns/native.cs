@@ -11,7 +11,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-public static unsafe partial class @dns_native
+public static partial class @dns_native
 {
     private static readonly string[] Errors = "ENODATA EFORMERR ESERVFAIL ENOTFOUND ENOTIMP EREFUSED EBADQUERY EBADNAME EBADFAMILY EBADRESP ECONNREFUSED ETIMEOUT EOF EFILE ENOMEM EDESTRUCTION EBADSTR EBADFLAGS ENONAME EBADHINTS ENOTINITIALIZED ELOADIPHLPAPI EADDRGETNETWORKPARAMS ECANCELLED ESERVICE ENOSERVER".Split(' ');
     private static void Check(int code)
@@ -54,22 +54,22 @@ public static unsafe partial class @dns_native
             int mask = 4 | (resolver.Timeout >= 0 ? 8192 : 0);
             if (context != 0)
             {
-                options.SocketCallback = (nint)(delegate* unmanaged[Cdecl]<nint, int, int, int, void>)&Interest;
+                unsafe { options.SocketCallback = (nint)(delegate* unmanaged[Cdecl]<nint, int, int, int, void>)&Interest; }
                 options.SocketData = context;
                 mask |= 1 << 9;
             }
-            Check(DnsCares.Open(&channel, &options, mask));
+            Check(DnsCares.Open(out channel, in options, mask));
             Pointer = channel;
             try
             {
                 if (resolver.Servers is not null) Set(resolver.Servers);
                 if (resolver.V4 is not null) DnsCares.SetIp4(Pointer, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(resolver.V4.GetAddressBytes()));
-                if (resolver.V6 is not null) { byte[] bytes = resolver.V6.GetAddressBytes(); fixed (byte* p = bytes) DnsCares.SetIp6(Pointer, p); }
+                if (resolver.V6 is not null) { byte[] bytes = resolver.V6.GetAddressBytes(); DnsCares.SetIp6(Pointer, bytes); }
             }
             catch { Dispose(); throw; }
         }
         internal void Set(string[] servers)
-        { byte[] csv = Utf8(string.Join(',', servers)); fixed (byte* p = csv) if (DnsCares.SetServers(Pointer, p) != 0) throw new ArgumentException("ERR_INVALID_IP_ADDRESS: Invalid DNS server address"); }
+        { byte[] csv = Utf8(string.Join(',', servers)); if (DnsCares.SetServers(Pointer, csv) != 0) throw new ArgumentException("ERR_INVALID_IP_ADDRESS: Invalid DNS server address"); }
         public void Dispose() { nint p = Pointer; Pointer = 0; if (p != 0) DnsCares.Destroy(p); }
     }
     public sealed class Query
@@ -193,7 +193,7 @@ public static unsafe partial class @dns_native
 
     private static int NextTimeout(nint channel)
     {
-        long* interval = stackalloc long[2];
+        Span<long> interval = stackalloc long[2];
         interval[0] = interval[1] = 0;
         if (DnsCares.Timeout(channel, 0, interval) == 0)
             throw new InvalidOperationException("EBADRESP: No pending DNS request");
@@ -212,8 +212,7 @@ public static unsafe partial class @dns_native
         {
             var context = GCHandle.ToIntPtr(handle);
             owner = new Channel(resolver, context);
-            fixed (byte* text = bytes)
-                Check(DnsCares.Query(owner.Pointer, text, 1, kind == 0 ? 12 : kind, &Done, context, null));
+            unsafe { Check(DnsCares.Query(owner.Pointer, bytes, 1, kind == 0 ? 12 : kind, &Done, context, null)); }
             resolver.Active.RemoveAll(x => !x.TryGetTarget(out var item) || item.Work.IsCompleted);
             resolver.Active.Add(new(q));
             q.Work = Pump(q, owner, handle, stop);
@@ -264,9 +263,9 @@ public static unsafe partial class @dns_native
     private static byte[] Binary(nint rr, uint key, nuint? i = null)
     {
         nuint n = 0;
-        nint p = i is null ? DnsCares.GetBinary(rr, key, &n) : DnsCares.GetBinaryAt(rr, key, i.Value, &n);
+        nint p = i is null ? DnsCares.GetBinary(rr, key, out n) : DnsCares.GetBinaryAt(rr, key, i.Value, out n);
         if (p == 0 && n != 0) throw new InvalidOperationException("EBADRESP: Missing DNS data");
-        return new ReadOnlySpan<byte>((void*)p, checked((int)n)).ToArray();
+        unsafe { return new ReadOnlySpan<byte>((void*)p, checked((int)n)).ToArray(); }
     }
     public static string answerText(Query q, uint i, uint key) => Field(q, i, rr =>
     {
@@ -278,7 +277,7 @@ public static unsafe partial class @dns_native
         uint kind = DnsCares.Kind(rr);
         nint p = kind == 1 ? DnsCares.GetAddr(rr, 101) : DnsCares.GetAddr6(rr, 2801);
         if (p == 0 || (kind != 1 && kind != 28)) throw new InvalidOperationException("EBADRESP: Invalid DNS address");
-        return new IPAddress(new ReadOnlySpan<byte>((void*)p, kind == 1 ? 4 : 16)).ToString();
+        unsafe { return new IPAddress(new ReadOnlySpan<byte>((void*)p, kind == 1 ? 4 : 16)).ToString(); }
     });
     public static string[] answerEntries(Query q, uint i) => Field(q, i, static rr =>
     {

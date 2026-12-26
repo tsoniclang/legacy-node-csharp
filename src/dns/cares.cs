@@ -2,7 +2,7 @@ namespace tsonic.node_csharp;
 using System;
 using System.Runtime.InteropServices;
 
-internal static unsafe partial class DnsCares
+internal static partial class DnsCares
 {
     [StructLayout(LayoutKind.Sequential)] internal struct Options
     {
@@ -43,15 +43,15 @@ internal static unsafe partial class DnsCares
     [LibraryImport(Library, EntryPoint = "ares_library_init")]
     internal static partial int Init(int a0);
     [LibraryImport(Library, EntryPoint = "ares_init_options")]
-    internal static partial int Open(nint* a0, Options* a1, int a2);
+    internal static partial int Open(out nint a0, in Options a1, int a2);
     [LibraryImport(Library, EntryPoint = "ares_destroy")]
     internal static partial void Destroy(nint a0);
     [LibraryImport(Library, EntryPoint = "ares_process_fd")]
     internal static partial void Process(nint a0, int a1, int a2);
     [LibraryImport(Library, EntryPoint = "ares_timeout")]
-    internal static partial nint Timeout(nint a0, nint a1, long* a2);
+    internal static partial nint Timeout(nint a0, nint a1, Span<long> a2);
     [LibraryImport(Library, EntryPoint = "ares_set_servers_csv")]
-    internal static partial int SetServers(nint a0, byte* a1);
+    internal static partial int SetServers(nint a0, ReadOnlySpan<byte> a1);
     [LibraryImport(Library, EntryPoint = "ares_get_servers_csv")]
     internal static partial nint GetServers(nint a0);
     [LibraryImport(Library, EntryPoint = "ares_free_string")]
@@ -59,9 +59,9 @@ internal static unsafe partial class DnsCares
     [LibraryImport(Library, EntryPoint = "ares_set_local_ip4")]
     internal static partial void SetIp4(nint a0, uint a1);
     [LibraryImport(Library, EntryPoint = "ares_set_local_ip6")]
-    internal static partial void SetIp6(nint a0, byte* a1);
+    internal static partial void SetIp6(nint a0, ReadOnlySpan<byte> a1);
     [LibraryImport(Library, EntryPoint = "ares_query_dnsrec")]
-    internal static partial int Query(nint a0, byte* a1, int a2, int a3, delegate* unmanaged[Cdecl]<nint,int,nuint,nint,void> a4, nint a5, ushort* a6);
+    internal unsafe static partial int Query(nint a0, ReadOnlySpan<byte> a1, int a2, int a3, delegate* unmanaged[Cdecl]<nint,int,nuint,nint,void> a4, nint a5, ushort* a6);
     [LibraryImport(Library, EntryPoint = "ares_dns_record_duplicate")]
     internal static partial nint Duplicate(nint a0);
     [LibraryImport(Library, EntryPoint = "ares_dns_record_destroy")]
@@ -87,9 +87,9 @@ internal static unsafe partial class DnsCares
     [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_addr6")]
     internal static partial nint GetAddr6(nint a0, uint a1);
     [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_bin")]
-    internal static partial nint GetBinary(nint a0, uint a1, nuint* a2);
+    internal static partial nint GetBinary(nint a0, uint a1, out nuint a2);
     [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_abin_cnt")]
     internal static partial nuint CountBinary(nint a0, uint a1);
     [LibraryImport(Library, EntryPoint = "ares_dns_rr_get_abin")]
-    internal static partial nint GetBinaryAt(nint a0, uint a1, nuint a2, nuint* a3);
+    internal static partial nint GetBinaryAt(nint a0, uint a1, nuint a2, out nuint a3);
 }

@@ -4,11 +4,11 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 
-internal static unsafe partial class CryptoEvpNative
+internal static partial class CryptoEvpNative
 {
     [LibraryImport(Library, EntryPoint = "EVP_PBE_scrypt")]
-    internal static partial int Scrypt(byte* password, nuint passwordLength, byte* salt, nuint saltLength,
-        ulong n, ulong r, ulong p, ulong maxMemory, byte* output, nuint outputLength);
+    internal static partial int Scrypt(ReadOnlySpan<byte> password, nuint passwordLength, ReadOnlySpan<byte> salt, nuint saltLength,
+        ulong n, ulong r, ulong p, ulong maxMemory, Span<byte> output, nuint outputLength);
 }
 public static partial class crypto_native
 {
@@ -60,18 +60,15 @@ public static partial class crypto_native
     {
         return await Task.Run(() => { try { return hkdfSyncNative(digest, key, salt, info, length); } finally { CryptographicOperations.ZeroMemory(key); } });
     }
-    public static unsafe byte[] scryptBytes(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, uint keylen, Cost cost)
+    public static byte[] scryptBytes(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, uint keylen, Cost cost)
     {
         using var consumed = cost;
         if (keylen > int.MaxValue) throw new ArgumentException("ERR_OUT_OF_RANGE: Invalid scrypt key length");
         byte[] output = new byte[(int)keylen];
         CryptoEvp.Start("scrypt");
-        fixed (byte* a = password, b = salt, c = output)
-        {
-            int result = CryptoEvpNative.Scrypt(a, (nuint)password.Length, b, (nuint)salt.Length,
-                cost.N, cost.R, cost.P, cost.Maximum, c, (nuint)output.Length);
-            if (result != 1) { CryptographicOperations.ZeroMemory(output); throw CryptoEvp.Error("ERR_CRYPTO_INVALID_SCRYPT_PARAMS: Invalid scrypt parameters"); }
-        }
+        int result = CryptoEvpNative.Scrypt(password, (nuint)password.Length, salt, (nuint)salt.Length,
+            cost.N, cost.R, cost.P, cost.Maximum, output, (nuint)output.Length);
+        if (result != 1) { CryptographicOperations.ZeroMemory(output); throw CryptoEvp.Error("ERR_CRYPTO_INVALID_SCRYPT_PARAMS: Invalid scrypt parameters"); }
         return output;
     }
     public static async Task<byte[]> scryptJob(byte[] password, byte[] salt, uint keylen, Cost cost)
@@ -80,14 +77,14 @@ public static partial class crypto_native
     }
 }
 
-internal static unsafe partial class CryptoEvpNative
+internal static partial class CryptoEvpNative
 {
-    [LibraryImport(Library, EntryPoint = "EVP_KDF_fetch")] private static partial nint KdfFetch(nint lib, byte* name, nint properties);
+    [LibraryImport(Library, EntryPoint = "EVP_KDF_fetch")] private static partial nint KdfFetch(nint lib, ReadOnlySpan<byte> name, nint properties);
     [LibraryImport(Library, EntryPoint = "EVP_KDF_free")] private static partial void KdfFree(nint kdf);
     [LibraryImport(Library, EntryPoint = "EVP_KDF_CTX_new")] private static partial nint KdfContext(nint kdf);
     [LibraryImport(Library, EntryPoint = "EVP_KDF_CTX_free")] private static partial void KdfContextFree(nint context);
-    [LibraryImport(Library, EntryPoint = "EVP_KDF_derive")] private static partial int KdfDerive(nint context, byte* output, nuint length, Parameter* options);
-    [LibraryImport(Library, EntryPoint = "PKCS5_PBKDF2_HMAC")] private static partial int Pbkdf(byte* pass, int passlen, byte* salt, int saltlen, int iterations, nint md, int size, byte* output);
+    [LibraryImport(Library, EntryPoint = "EVP_KDF_derive")] private unsafe static partial int KdfDerive(nint context, Span<byte> output, nuint length, Parameter* options);
+    [LibraryImport(Library, EntryPoint = "PKCS5_PBKDF2_HMAC")] private static partial int Pbkdf(ReadOnlySpan<byte> pass, int passlen, ReadOnlySpan<byte> salt, int saltlen, int iterations, nint md, int size, Span<byte> output);
     [LibraryImport(Library)] private static partial ulong EVP_MD_get_flags(nint md);
     private static void RequireFixedDigest(nint md)
     {
@@ -101,20 +98,17 @@ internal static unsafe partial class CryptoEvpNative
         if (digest.Contains('\0')) throw new CryptographicException("ERR_CRYPTO_INVALID_DIGEST: Invalid digest");
         byte[] name = System.Text.Encoding.UTF8.GetBytes(digest + '\0');
         byte[] output = new byte[size];
-        fixed (byte* n = name, a = password, b = salt, c = output)
+        nint md = EVP_MD_fetch(0, name, 0);
+        if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + digest);
+        try
         {
-            nint md = EVP_MD_fetch(0, n, 0);
-            if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + digest);
-            try
-            {
-                RequireFixedDigest(md);
-                int result = Pbkdf(a, password.Length, b, salt.Length, iterations, md, size, c);
-                if (result != 1) throw CryptoEvp.Error("ERR_CRYPTO_OPERATION_FAILED: PBKDF2 failed");
-                return output;
-            }
-            catch { CryptographicOperations.ZeroMemory(output); throw; }
-            finally { EVP_MD_free(md); }
+            RequireFixedDigest(md);
+            int result = Pbkdf(password, password.Length, salt, salt.Length, iterations, md, size, output);
+            if (result != 1) throw CryptoEvp.Error("ERR_CRYPTO_OPERATION_FAILED: PBKDF2 failed");
+            return output;
         }
+        catch { CryptographicOperations.ZeroMemory(output); throw; }
+        finally { EVP_MD_free(md); }
     }
     internal static byte[] Hkdf(ReadOnlySpan<byte> key, ReadOnlySpan<byte> salt, ReadOnlySpan<byte> info, int size, string digest)
     {
@@ -122,44 +116,45 @@ internal static unsafe partial class CryptoEvpNative
         if (digest.Contains('\0')) throw new CryptographicException("ERR_CRYPTO_INVALID_DIGEST: Invalid digest");
         byte[] algorithm = System.Text.Encoding.UTF8.GetBytes(digest + '\0');
         byte[] method = "HKDF\0"u8.ToArray(), aName = "digest\0"u8.ToArray(), kName = "key\0"u8.ToArray(), sName = "salt\0"u8.ToArray(), iName = "info\0"u8.ToArray();
-        fixed (byte* a = algorithm)
+        nint md = EVP_MD_fetch(0, algorithm, 0);
+        if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + digest);
+        try
         {
-            nint md = EVP_MD_fetch(0, a, 0);
-            if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + digest);
-            try
-            {
-                RequireFixedDigest(md);
-                crypto_native.CheckHkdfLength(size, EVP_MD_get_size(md));
-            }
-            finally { EVP_MD_free(md); }
+            RequireFixedDigest(md);
+            crypto_native.CheckHkdfLength(size, EVP_MD_get_size(md));
         }
+        finally { EVP_MD_free(md); }
         if (size == 0) return [];
         byte[] result = new byte[size];
-        fixed (byte* m = method, a = algorithm, an = aName, kn = kName, sn = sName, inn = iName, k = key, s = salt, inf = info, output = result)
+        // The parameter array borrows each name and value through KdfDerive.
+        unsafe
         {
-            nint kdf = KdfFetch(0, m, 0);
-            if (kdf == 0) throw CryptoEvp.Error("ERR_CRYPTO_OPERATION_FAILED: HKDF unavailable");
-            nint context = 0;
-            try
+            fixed (byte* a = algorithm, an = aName, kn = kName, sn = sName, inn = iName, k = key, s = salt, inf = info)
             {
-                context = KdfContext(kdf);
-                if (context == 0) throw CryptoEvp.Error("EVP_KDF_CTX_new");
-                byte empty = 0;
-                Parameter* values = stackalloc Parameter[5];
-                values[0] = new() { Key = an, Type = 4, Data = a, Size = (nuint)(algorithm.Length - 1), Returned = nuint.MaxValue };
-                values[1] = new() { Key = kn, Type = 5, Data = key.Length == 0 ? &empty : k, Size = (nuint)key.Length, Returned = nuint.MaxValue };
-                values[2] = new() { Key = sn, Type = 5, Data = salt.Length == 0 ? &empty : s, Size = (nuint)salt.Length, Returned = nuint.MaxValue };
-                values[3] = new() { Key = inn, Type = 5, Data = info.Length == 0 ? &empty : inf, Size = (nuint)info.Length, Returned = nuint.MaxValue };
-                values[4] = default;
-                int ok = KdfDerive(context, output, (nuint)size, values);
-                if (ok != 1) throw CryptoEvp.Error("ERR_CRYPTO_OPERATION_FAILED: HKDF failed");
-                return result;
-            }
-            catch { CryptographicOperations.ZeroMemory(result); throw; }
-            finally
-            {
-                if (context != 0) { KdfContextFree(context); }
-                KdfFree(kdf);
+                nint kdf = KdfFetch(0, method, 0);
+                if (kdf == 0) throw CryptoEvp.Error("ERR_CRYPTO_OPERATION_FAILED: HKDF unavailable");
+                nint context = 0;
+                try
+                {
+                    context = KdfContext(kdf);
+                    if (context == 0) throw CryptoEvp.Error("EVP_KDF_CTX_new");
+                    byte empty = 0;
+                    Parameter* values = stackalloc Parameter[5];
+                    values[0] = new() { Key = an, Type = 4, Data = a, Size = (nuint)(algorithm.Length - 1), Returned = nuint.MaxValue };
+                    values[1] = new() { Key = kn, Type = 5, Data = key.Length == 0 ? &empty : k, Size = (nuint)key.Length, Returned = nuint.MaxValue };
+                    values[2] = new() { Key = sn, Type = 5, Data = salt.Length == 0 ? &empty : s, Size = (nuint)salt.Length, Returned = nuint.MaxValue };
+                    values[3] = new() { Key = inn, Type = 5, Data = info.Length == 0 ? &empty : inf, Size = (nuint)info.Length, Returned = nuint.MaxValue };
+                    values[4] = default;
+                    int ok = KdfDerive(context, result, (nuint)size, values);
+                    if (ok != 1) throw CryptoEvp.Error("ERR_CRYPTO_OPERATION_FAILED: HKDF failed");
+                    return result;
+                }
+                catch { CryptographicOperations.ZeroMemory(result); throw; }
+                finally
+                {
+                    if (context != 0) { KdfContextFree(context); }
+                    KdfFree(kdf);
+                }
             }
         }
     }

@@ -7,7 +7,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static unsafe partial class @fs
+public static partial class @fs
 {
     private const string libc = "libc";
     private const int Missing = 2;
@@ -180,8 +180,8 @@ public static unsafe partial class @fs
             catch (IOException missing) when (missing.HResult == 2) { }
             File.Copy(source, target, true);
             int cwd = OperatingSystem.IsMacOS() ? -2 : -100;
-            fixed (long* values = times)
-                CheckResult(utimensat(cwd, target, preserveTimes ? values : null, 0), target);
+            // A default span supplies null to request the current time.
+            CheckResult(utimensat(cwd, target, preserveTimes ? times : default, 0), target);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Translate(e, current); }
     }

@@ -13,7 +13,7 @@ public static partial class @process
         internal TimeValue User, System;
         internal long MaxRss, Shared, Data, Stack, Minor, Major, Swap, Input, Output, Sent, Received, Signals, Voluntary, Involuntary;
     }
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial int getrusage(int who, Usage* usage);
+    [LibraryImport("libc", SetLastError = true)] private static partial int getrusage(int who, out Usage usage);
     [StructLayout(LayoutKind.Sequential)] private struct Limit { internal ulong Current, Maximum; }
     [StructLayout(LayoutKind.Sequential)] private struct MachTime { internal int Seconds, Microseconds; }
     [StructLayout(LayoutKind.Sequential)] private struct ThreadInfo
@@ -21,33 +21,36 @@ public static partial class @process
         internal MachTime User, System;
         internal int Cpu, Policy, RunState, Flags, Suspend, Sleep;
     }
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial int getrlimit(int resource, Limit* limit);
+    [LibraryImport("libc", SetLastError = true)] private static partial int getrlimit(int resource, out Limit limit);
     [LibraryImport("/usr/lib/libSystem.B.dylib")] private static partial uint mach_thread_self();
-    [LibraryImport("/usr/lib/libSystem.B.dylib")] private static unsafe partial int thread_info(uint thread, int flavor, ThreadInfo* info, uint* count);
+    [LibraryImport("/usr/lib/libSystem.B.dylib")] private static partial int thread_info(uint thread, int flavor, out ThreadInfo info, ref uint count);
     [LibraryImport("/usr/lib/libSystem.B.dylib")] private static partial int mach_port_deallocate(uint task, uint name);
     internal static readonly Lazy<uint> MachTask = new(() =>
     {
         nint library = NativeLibrary.Load("/usr/lib/libSystem.B.dylib");
         return unchecked((uint)Marshal.ReadInt32(NativeLibrary.GetExport(library, "mach_task_self_")));
     });
-    private static unsafe long[] MacThreadCpu()
+    private static long[] MacThreadCpu()
     {
         uint port = mach_thread_self();
         try
         {
             ThreadInfo info = default;
-            uint count = (uint)(sizeof(ThreadInfo) / sizeof(int));
-            if (thread_info(port, 3, &info, &count) != 0) throw new IOException("thread_info failed");
+            unsafe
+            {
+                uint count = (uint)(sizeof(ThreadInfo) / sizeof(int));
+                if (thread_info(port, 3, out info, ref count) != 0) throw new IOException("thread_info failed");
+            }
             return [(long)info.User.Seconds * 1000000 + info.User.Microseconds,
                 (long)info.System.Seconds * 1000000 + info.System.Microseconds];
         }
         finally { mach_port_deallocate(MachTask.Value, port); }
     }
-    private static unsafe Usage Resource(bool thread)
+    private static Usage Resource(bool thread)
     {
         Usage usage = default;
 
-        if (getrusage(thread ? 1 : 0, &usage) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "process");
+        if (getrusage(thread ? 1 : 0, out usage) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "process");
         return usage;
     }
     private static long Micros(TimeValue t) => checked(t.Seconds * 1000000 + t.Microseconds);
@@ -91,10 +94,10 @@ public static partial class @process
         long allocated = GC.GetTotalMemory(false);
         return [rss, Math.Max(info.TotalCommittedBytes, allocated), allocated, 0, 0];
     }
-    private static unsafe long Bound(bool available)
+    private static long Bound(bool available)
     {
         Limit limit = default;
-        if (getrlimit(OperatingSystem.IsMacOS() ? 5 : 9, &limit) != 0)
+        if (getrlimit(OperatingSystem.IsMacOS() ? 5 : 9, out limit) != 0)
             throw HostError.Failure(Marshal.GetLastPInvokeError(), "process");
         ulong infinity = OperatingSystem.IsMacOS() ? 0x7fffffffffffffffUL : ulong.MaxValue;
         long bound = limit.Current == infinity || limit.Current > long.MaxValue ? long.MaxValue : (long)limit.Current;

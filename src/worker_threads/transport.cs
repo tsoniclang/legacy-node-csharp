@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
-internal static unsafe partial class WorkerTransport
+internal static partial class WorkerTransport
 {
     internal const int Limit = 253;
     // Linux pads cmsghdr to an eight-byte boundary. Darwin uses four bytes.
@@ -44,15 +44,19 @@ internal static unsafe partial class WorkerTransport
     }
 
     [LibraryImport("libc", SetLastError = true)]
-    private static partial int socketpair(int domain, int type, int protocol, int* fd);
+    private static partial int socketpair(int domain, int type, int protocol, Span<int> fd);
     [LibraryImport("libc", SetLastError = true)]
     private static partial int ioctl(int fd, nuint request);
     [LibraryImport("libc")]
     private static partial int close(int fd);
     [LibraryImport("libc", SetLastError = true)]
-    private static partial nint sendmsg(int fd, void* message, int flags);
+    private static partial nint sendmsg(int fd, in LinuxMessage message, int flags);
     [LibraryImport("libc", SetLastError = true)]
-    private static partial nint recvmsg(int fd, void* message, int flags);
+    private static partial nint sendmsg(int fd, in MacMessage message, int flags);
+    [LibraryImport("libc", SetLastError = true)]
+    private static partial nint recvmsg(int fd, ref LinuxMessage message, int flags);
+    [LibraryImport("libc", SetLastError = true)]
+    private static partial nint recvmsg(int fd, ref MacMessage message, int flags);
     internal static int Number(SafeFileHandle handle) => checked((int)handle.DangerousGetHandle());
     private static SafeFileHandle Adopt(int fd)
     {
@@ -70,7 +74,7 @@ internal static unsafe partial class WorkerTransport
     internal static (SafeFileHandle, SafeFileHandle) Pair()
     {
         bool mac = OperatingSystem.IsMacOS();
-        int* raw = stackalloc int[2];
+        Span<int> raw = stackalloc int[2];
         if (socketpair(1, mac ? 1 : 1 | 0x800 | 0x80000, 0, raw) != 0)
             throw HostError.Failure(Marshal.GetLastPInvokeError(), "socketpair");
         SafeFileHandle? a = null, b = null;
@@ -127,56 +131,60 @@ internal static unsafe partial class WorkerTransport
     {
         bool mac = OperatingSystem.IsMacOS();
         int width = mac ? 3 : 4;
-        int* control = stackalloc int[ControlWords];
-        int length = 0;
-        if (rights.Count != 0)
+        unsafe
         {
-            int words = width + rights.Count + (receipt >= 0 ? 1 : 0);
-            length = words * 4;
-            control[0] = length;
-            control[1] = mac ? 0xffff : 0;
-            control[2] = 1;
-            if (!mac)
-                control[3] = 1;
-            for (int i = 0; i < rights.Count; i++)
-                control[width + i] = Number(rights[i]);
-            if (receipt >= 0) control[words - 1] = receipt;
-            control[words] = 0;
-        }
+            int* control = stackalloc int[ControlWords];
+            int length = 0;
+            if (rights.Count != 0)
+            {
+                int words = width + rights.Count + (receipt >= 0 ? 1 : 0);
+                length = words * 4;
+                control[0] = length;
+                control[1] = mac ? 0xffff : 0;
+                control[2] = 1;
+                if (!mac)
+                    control[3] = 1;
+                for (int i = 0; i < rights.Count; i++)
+                    control[width + i] = Number(rights[i]);
+                if (receipt >= 0) control[words - 1] = receipt;
+                control[words] = 0;
+            }
 
-        fixed (byte* data = bytes)
-        {
-            Vector vector = new()
+            // The message vector borrows the pinned payload during the system call.
+            fixed (byte* data = bytes)
             {
-                Address = (nint)data,
-                Length = (nuint)bytes.Length
-            };
-            nint pointer = length == 0 ? 0 : (nint)control;
-            if (mac)
-            {
-                MacMessage message = new()
+                Vector vector = new()
+                {
+                    Address = (nint)data,
+                    Length = (nuint)bytes.Length
+                };
+                nint pointer = length == 0 ? 0 : (nint)control;
+                if (mac)
+                {
+                    MacMessage message = new()
+                    {
+                        Vector = (nint)(&vector),
+                        Count = 1,
+                        Control = pointer,
+                        ControlLength = (uint)length
+                    };
+                    return sendmsg(fd, in message, 0x80000);
+                }
+
+                LinuxMessage linux = new()
                 {
                     Vector = (nint)(&vector),
                     Count = 1,
                     Control = pointer,
-                    ControlLength = (uint)length
+                    ControlLength = (nuint)((length + 7) & ~7)
                 };
-                return sendmsg(fd, &message, 0x80000);
+                return sendmsg(fd, in linux, 0x4000);
             }
-
-            LinuxMessage linux = new()
-            {
-                Vector = (nint)(&vector),
-                Count = 1,
-                Control = pointer,
-                ControlLength = (nuint)((length + 7) & ~7)
-            };
-            return sendmsg(fd, &linux, 0x4000);
         }
     }
 
     internal static IOException Invalid(string reason) => new("ERR_INVALID_TRANSFER_OBJECT: " + reason);
-    private static void TakeRights(int* control, int length, int flags, List<SafeFileHandle>? target)
+    private unsafe static void TakeRights(int* control, int length, int flags, List<SafeFileHandle>? target)
     {
         bool mac = OperatingSystem.IsMacOS();
         int width = mac ? 3 : 4;
@@ -205,43 +213,47 @@ internal static unsafe partial class WorkerTransport
 
     internal static nint Receive(int fd, Span<byte> bytes, List<SafeFileHandle>? target)
     {
-        int* control = stackalloc int[ControlWords];
-        fixed (byte* data = bytes)
+        unsafe
         {
-            Vector vector = new()
+            int* control = stackalloc int[ControlWords];
+            // The message vector borrows the pinned payload during the system call.
+            fixed (byte* data = bytes)
             {
-                Address = (nint)data,
-                Length = (nuint)bytes.Length
-            };
-            nint count;
-            if (OperatingSystem.IsMacOS())
-            {
-                MacMessage m = new()
+                Vector vector = new()
                 {
-                    Vector = (nint)(&vector),
-                    Count = 1,
-                    Control = (nint)control,
-                    ControlLength = ControlWords * 4
+                    Address = (nint)data,
+                    Length = (nuint)bytes.Length
                 };
-                count = recvmsg(fd, &m, 0);
-                if (count >= 0)
-                    TakeRights(control, (int)m.ControlLength, m.Flags, target);
-            }
-            else
-            {
-                LinuxMessage m = new()
+                nint count;
+                if (OperatingSystem.IsMacOS())
                 {
-                    Vector = (nint)(&vector),
-                    Count = 1,
-                    Control = (nint)control,
-                    ControlLength = ControlWords * 4
-                };
-                count = recvmsg(fd, &m, 0x40000000);
-                if (count >= 0)
-                    TakeRights(control, (int)m.ControlLength, m.Flags, target);
-            }
+                    MacMessage m = new()
+                    {
+                        Vector = (nint)(&vector),
+                        Count = 1,
+                        Control = (nint)control,
+                        ControlLength = ControlWords * 4
+                    };
+                    count = recvmsg(fd, ref m, 0);
+                    if (count >= 0)
+                        TakeRights(control, (int)m.ControlLength, m.Flags, target);
+                }
+                else
+                {
+                    LinuxMessage m = new()
+                    {
+                        Vector = (nint)(&vector),
+                        Count = 1,
+                        Control = (nint)control,
+                        ControlLength = ControlWords * 4
+                    };
+                    count = recvmsg(fd, ref m, 0x40000000);
+                    if (count >= 0)
+                        TakeRights(control, (int)m.ControlLength, m.Flags, target);
+                }
 
-            return count;
+                return count;
+            }
         }
     }
 }

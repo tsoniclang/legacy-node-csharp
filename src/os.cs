@@ -8,20 +8,20 @@ using System.Net;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-public static unsafe partial class @os
+public static partial class @os
 {
-    [LibraryImport("libc", SetLastError = true)] private static partial int uname(byte* record);
-    [LibraryImport("libc", SetLastError = true)] private static partial int getloadavg(double* values, int count);
+    [LibraryImport("libc", SetLastError = true)] private static partial int uname(Span<byte> record);
+    [LibraryImport("libc", SetLastError = true)] private static partial int getloadavg(Span<double> values, int count);
     [LibraryImport("libc", SetLastError = true)] private static partial int getpriority(int which, uint who);
     [LibraryImport("libc", SetLastError = true)] private static partial int setpriority(int which, uint who, int value);
-    [LibraryImport("libc", SetLastError = true)] private static partial int clock_gettime(int clock, long* time);
+    [LibraryImport("libc", SetLastError = true)] private static partial int clock_gettime(int clock, Span<long> time);
     [LibraryImport("libc")] private static partial long sysconf(int name);
     public static string targetArchitecture() => RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
-    [LibraryImport("libc")] private static partial int sched_getaffinity(int pid, nuint bytes, ulong* mask);
+    [LibraryImport("libc")] private static partial int sched_getaffinity(int pid, nuint bytes, Span<ulong> mask);
     public static uint processors()
     {
         if (!OperatingSystem.IsLinux()) return (uint)Environment.ProcessorCount;
-        ulong* mask = stackalloc ulong[16];
+        Span<ulong> mask = stackalloc ulong[16];
         if (sched_getaffinity(0, 128, mask) == 0)
         {
             uint available = 0;
@@ -32,10 +32,11 @@ public static unsafe partial class @os
     }
     private static string Uname(int field)
     {
-        byte* data = stackalloc byte[2048];
+        Span<byte> data = stackalloc byte[2048];
         if (uname(data) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "uname");
         int width = OperatingSystem.IsMacOS() ? 256 : 65;
-        return Marshal.PtrToStringUTF8((nint)(data + field * width)) ?? "";
+        var name = data.Slice(field * width, width);
+        return System.Text.Encoding.UTF8.GetString(name[..name.IndexOf((byte)0)]);
     }
     public static string machineName() => Uname(1);
     public static string kernelMachine() => Uname(4);
@@ -44,7 +45,7 @@ public static unsafe partial class @os
     public static string systemName() => Uname(0);
     public static double[] loadAverages()
     {
-        double* values = stackalloc double[3];
+        Span<double> values = stackalloc double[3];
         if (getloadavg(values, 3) != 3) throw HostError.Failure(Marshal.GetLastPInvokeError(), "getloadavg");
         return [values[0], values[1], values[2]];
     }
@@ -59,12 +60,12 @@ public static unsafe partial class @os
     { if (setpriority(0, unchecked((uint)pid), priority) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "setpriority"); }
     public static double systemUptime()
     {
-        long* time = stackalloc long[2];
+        Span<long> time = stackalloc long[2];
         if (OperatingSystem.IsMacOS())
         {
             // Node uses whole seconds from the wall clock and the boot timeval.
             nuint length = 2 * sizeof(long);
-            if (sysctlbyname("kern.boottime", time, &length, 0, 0) != 0 || length < sizeof(long)) return 0;
+            if (sysctlbyname("kern.boottime", MemoryMarshal.AsBytes(time), ref length, 0, 0) != 0 || length < sizeof(long)) return 0;
             return DateTimeOffset.UtcNow.ToUnixTimeSeconds() - time[0];
         }
         if (clock_gettime(7, time) != 0) return 0;
@@ -104,18 +105,18 @@ public static unsafe partial class @os
     }
 
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int sysctlbyname(string name, void* value, nuint* length, nint next, nuint size);
+    private static partial int sysctlbyname(string name, Span<byte> value, ref nuint length, nint next, nuint size);
     [LibraryImport("libc")] private static partial uint mach_host_self();
-    [LibraryImport("libc")] private static partial int host_statistics(uint host, int flavor, uint* data, uint* count);
+    [LibraryImport("libc")] private static partial int host_statistics(uint host, int flavor, Span<uint> data, ref uint count);
     [LibraryImport("libc")] private static partial int mach_port_deallocate(uint task, uint port);
     [LibraryImport("libc")] private static partial int getpagesize();
     private static long MacTotal()
     {
-        ulong mem = 0;
+        Span<ulong> mem = stackalloc ulong[1];
         nuint n = sizeof(ulong);
-        if (sysctlbyname("hw.memsize", &mem, &n, 0, 0) != 0)
+        if (sysctlbyname("hw.memsize", MemoryMarshal.AsBytes(mem), ref n, 0, 0) != 0)
             throw HostError.Failure(Marshal.GetLastPInvokeError(), "sysctlbyname");
-        return checked((long)mem);
+        return checked((long)mem[0]);
     }
     internal static long AvailableMemory() => OperatingSystem.IsMacOS() ? MacPages(true) : freeMemory();
     private static long MacPages(bool available)
@@ -125,9 +126,9 @@ public static unsafe partial class @os
         // HOST_VM_INFO returns vm_statistics_data_t in 32-bit words.
         const int hostVmInfo = 2, free = 0, inactive = 2, purgeable = 12;
         uint count = 15;
-        uint* data = stackalloc uint[(int)count];
+        Span<uint> data = stackalloc uint[(int)count];
         int status;
-        try { status = host_statistics(host, hostVmInfo, data, &count); }
+        try { status = host_statistics(host, hostVmInfo, data, ref count); }
         finally { _ = mach_port_deallocate(task, host); }
         if (status != 0 || count <= purgeable) throw new IOException("host_statistics failed");
         long pages = data[free];
@@ -151,17 +152,17 @@ public static unsafe partial class @os
     [StructLayout(LayoutKind.Sequential)]
     private struct Interface
     {
-        internal Interface* Next;
+        internal unsafe Interface* Next;
         internal nint Name;
         internal uint Flags;
-        internal byte* Address;
-        internal byte* Mask;
+        internal unsafe byte* Address;
+        internal unsafe byte* Mask;
     }
 
-    [LibraryImport("libc", SetLastError = true)] private static partial int getifaddrs(out Interface* list);
-    [LibraryImport("libc")] private static partial void freeifaddrs(Interface* list);
+    [LibraryImport("libc", SetLastError = true)] private unsafe static partial int getifaddrs(out Interface* list);
+    [LibraryImport("libc")] private unsafe static partial void freeifaddrs(Interface* list);
 
-    private static string Hardware(byte* link, bool mac)
+    private unsafe static string Hardware(byte* link, bool mac)
     {
         // sockaddr_dl has an inline interface name before the link address.
         int at = mac ? 8 + link[5] : 12;
@@ -179,7 +180,7 @@ public static unsafe partial class @os
         });
     }
 
-    private static string Ip(byte* address, int size, bool mac)
+    private unsafe static string Ip(byte* address, int size, bool mac)
     {
         int start = size == 4 ? 4 : 8;
         if (!mac || address[0] >= start + size) return new IPAddress(new ReadOnlySpan<byte>(address + start, size)).ToString();
@@ -197,26 +198,30 @@ public static unsafe partial class @os
         var names = new List<string>();
         var rows = new List<NetworkRow>();
         bool mac = OperatingSystem.IsMacOS();
-        if (getifaddrs(out var list) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "getifaddrs");
-        try
+        // libc owns this linked list and its addresses until freeifaddrs.
+        unsafe
         {
-            for (var item = list; item != null; item = item->Next)
+            if (getifaddrs(out var list) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "getifaddrs");
+            try
             {
-                byte* addr = item->Address;
-                if (addr == null || (item->Flags & 0x41) != 0x41) continue;
-                string name = Marshal.PtrToStringUTF8(item->Name) ?? throw HostError.Failure(5, "getifaddrs");
-                int family = mac ? addr[1] : *(ushort*)addr;
-                if (family == (mac ? 18 : 17)) macs[name] = Hardware(addr, mac);
-                int size = family == 2 ? 4 : family == (mac ? 30 : 10) ? 16 : 0;
-                if (size == 0 || item->Mask == null) continue;
-                int index = names.IndexOf(name);
-                if (index < 0) { index = names.Count; names.Add(name); }
-                rows.Add(new NetworkRow { Owner = (uint)index, Address = Ip(addr, size, mac),
-                    Mask = Ip(item->Mask, size, mac), Family = size == 4 ? 4 : 6,
-                    Loopback = (item->Flags & 8) != 0, Scope = size == 16 ? *(uint*)(addr + 24) : null });
+                for (var item = list; item != null; item = item->Next)
+                {
+                    byte* addr = item->Address;
+                    if (addr == null || (item->Flags & 0x41) != 0x41) continue;
+                    string name = Marshal.PtrToStringUTF8(item->Name) ?? throw HostError.Failure(5, "getifaddrs");
+                    int family = mac ? addr[1] : *(ushort*)addr;
+                    if (family == (mac ? 18 : 17)) macs[name] = Hardware(addr, mac);
+                    int size = family == 2 ? 4 : family == (mac ? 30 : 10) ? 16 : 0;
+                    if (size == 0 || item->Mask == null) continue;
+                    int index = names.IndexOf(name);
+                    if (index < 0) { index = names.Count; names.Add(name); }
+                    rows.Add(new NetworkRow { Owner = (uint)index, Address = Ip(addr, size, mac),
+                        Mask = Ip(item->Mask, size, mac), Family = size == 4 ? 4 : 6,
+                        Loopback = (item->Flags & 8) != 0, Scope = size == 16 ? *(uint*)(addr + 24) : null });
+                }
             }
+            finally { freeifaddrs(list); }
         }
-        finally { freeifaddrs(list); }
         foreach (var row in rows) row.Mac = macs.GetValueOrDefault(names[(int)row.Owner], "00:00:00:00:00:00");
         return new(names.ToArray(), rows.ToArray());
     }
@@ -261,26 +266,31 @@ public static unsafe partial class @os
         }
         return new(names.ToArray(), rates.ToArray(), samples.ToArray());
     }
-    [LibraryImport("libc")] private static partial int host_processor_info(uint host, int flavor, uint* count, nint* data, uint* words);
+    [LibraryImport("libc")] private static partial int host_processor_info(uint host, int flavor, out uint count, out nint data, out uint words);
     [LibraryImport("libc")] private static partial int vm_deallocate(uint task, nint address, nuint size);
     private static CpuPage CpuMac()
     {
-        byte* label = stackalloc byte[256]; nuint size = 256;
-        string model = sysctlbyname("machdep.cpu.brand_string", label, &size, 0, 0) == 0 ? Marshal.PtrToStringUTF8((nint)label) ?? "" : "";
-        ulong hz = 0; size = 8; if (sysctlbyname("hw.cpufrequency", &hz, &size, 0, 0) != 0) hz = 0;
+        Span<byte> label = stackalloc byte[256];
+        nuint size = 256;
+        string model = sysctlbyname("machdep.cpu.brand_string", label, ref size, 0, 0) == 0 ? System.Text.Encoding.UTF8.GetString(label[..label.IndexOf((byte)0)]) : "";
+        Span<ulong> frequency = stackalloc ulong[1];
+        size = sizeof(ulong);
+        ulong hz = sysctlbyname("hw.cpufrequency", MemoryMarshal.AsBytes(frequency), ref size, 0, 0) == 0 ? frequency[0] : 0;
         uint task = process.MachTask.Value;
         uint host = mach_host_self(), count = 0, words = 0;
         nint address = 0;
         try
         {
-            if (host_processor_info(host, 2, &count, &address, &words) != 0 || words != count * 4 || address == 0)
+            if (host_processor_info(host, 2, out count, out address, out words) != 0 || words != count * 4 || address == 0)
                 throw new IOException("host_processor_info failed");
             var models = new string[count];
             var speeds = new uint[count];
             var times = new double[count * 5];
             double rate = sysconf(3);
             double scale = 1000.0 / (rate > 0 ? rate : 100.0);
-            uint* data = (uint*)address;
+            // Mach owns the returned array through vm_deallocate.
+            ReadOnlySpan<uint> data;
+            unsafe { data = new ReadOnlySpan<uint>((void*)address, checked((int)words)); }
             for (int i = 0; i < count; i++)
             {
                 models[i] = model;

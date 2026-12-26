@@ -45,14 +45,14 @@ public static partial class network_socket
         [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
         private static partial int open(string folder, int flags);
         [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
-        private static unsafe partial int fstatat(SafeFileHandle folder, string name, ulong* info, int flags);
+        private static partial int fstatat(SafeFileHandle folder, string name, Span<ulong> info, int flags);
         [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
         private static partial int unlinkat(SafeFileHandle folder, string name, int flags);
 
-        private unsafe (ulong, ulong)? Identity()
+        private (ulong, ulong)? Identity()
         {
             // Both Linux x64 and Darwin arm64 use 144-byte stat records.
-            ulong* info = stackalloc ulong[18];
+            Span<ulong> info = stackalloc ulong[18];
             bool mac = OperatingSystem.IsMacOS();
             if (fstatat(directory, name, info, mac ? 0x20 : 0x100) != 0) return null;
             ulong mode = mac ? info[0] >> 32 : info[3];

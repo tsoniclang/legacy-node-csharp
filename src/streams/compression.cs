@@ -3,7 +3,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 
-public static unsafe partial class streams_compression
+public static partial class streams_compression
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct ZStream
@@ -20,49 +20,49 @@ public static unsafe partial class streams_compression
     }
     private static partial class Linux
     {
-        [LibraryImport("libz.so.1", EntryPoint = "crc32")] internal static partial nuint Crc(nuint value, byte* data, uint size);
+        [LibraryImport("libz.so.1", EntryPoint = "crc32")] internal static partial nuint Crc(nuint value, ReadOnlySpan<byte> data, uint size);
         [LibraryImport("libz.so.1", EntryPoint = "zlibVersion")] internal static partial IntPtr Version();
-        [LibraryImport("libz.so.1", EntryPoint = "inflateInit2_")] internal static partial int InflateInit(ZStream* s, int window, IntPtr version, int size);
-        [LibraryImport("libz.so.1", EntryPoint = "deflateInit2_")] internal static partial int DeflateInit(ZStream* s, int level, int method, int window, int memory, int strategy, IntPtr version, int size);
-        [LibraryImport("libz.so.1", EntryPoint = "inflate")] internal static partial int Inflate(ZStream* s, int flush);
-        [LibraryImport("libz.so.1", EntryPoint = "deflate")] internal static partial int Deflate(ZStream* s, int flush);
-        [LibraryImport("libz.so.1", EntryPoint = "inflateSetDictionary")] internal static partial int InflateDictionary(ZStream* s, byte* data, uint length);
-        [LibraryImport("libz.so.1", EntryPoint = "deflateSetDictionary")] internal static partial int DeflateDictionary(ZStream* s, byte* data, uint length);
-        [LibraryImport("libz.so.1", EntryPoint = "inflateReset")] internal static partial int Reset(ZStream* s);
-        [LibraryImport("libz.so.1", EntryPoint = "inflateEnd")] internal static partial int InflateEnd(ZStream* s);
-        [LibraryImport("libz.so.1", EntryPoint = "deflateEnd")] internal static partial int DeflateEnd(ZStream* s);
+        [LibraryImport("libz.so.1", EntryPoint = "inflateInit2_")] internal unsafe static partial int InflateInit(ZStream* s, int window, IntPtr version, int size);
+        [LibraryImport("libz.so.1", EntryPoint = "deflateInit2_")] internal unsafe static partial int DeflateInit(ZStream* s, int level, int method, int window, int memory, int strategy, IntPtr version, int size);
+        [LibraryImport("libz.so.1", EntryPoint = "inflate")] internal unsafe static partial int Inflate(ZStream* s, int flush);
+        [LibraryImport("libz.so.1", EntryPoint = "deflate")] internal unsafe static partial int Deflate(ZStream* s, int flush);
+        [LibraryImport("libz.so.1", EntryPoint = "inflateSetDictionary")] internal unsafe static partial int InflateDictionary(ZStream* s, byte* data, uint length);
+        [LibraryImport("libz.so.1", EntryPoint = "deflateSetDictionary")] internal unsafe static partial int DeflateDictionary(ZStream* s, byte* data, uint length);
+        [LibraryImport("libz.so.1", EntryPoint = "inflateReset")] internal unsafe static partial int Reset(ZStream* s);
+        [LibraryImport("libz.so.1", EntryPoint = "inflateEnd")] internal unsafe static partial int InflateEnd(ZStream* s);
+        [LibraryImport("libz.so.1", EntryPoint = "deflateEnd")] internal unsafe static partial int DeflateEnd(ZStream* s);
     }
     private static partial class Mac
     {
-        [LibraryImport("libz.1.dylib", EntryPoint = "crc32")] internal static partial nuint Crc(nuint value, byte* data, uint size);
+        [LibraryImport("libz.1.dylib", EntryPoint = "crc32")] internal static partial nuint Crc(nuint value, ReadOnlySpan<byte> data, uint size);
         [LibraryImport("libz.1.dylib", EntryPoint = "zlibVersion")] internal static partial IntPtr Version();
-        [LibraryImport("libz.1.dylib", EntryPoint = "inflateInit2_")] internal static partial int InflateInit(ZStream* s, int window, IntPtr version, int size);
-        [LibraryImport("libz.1.dylib", EntryPoint = "deflateInit2_")] internal static partial int DeflateInit(ZStream* s, int level, int method, int window, int memory, int strategy, IntPtr version, int size);
-        [LibraryImport("libz.1.dylib", EntryPoint = "inflate")] internal static partial int Inflate(ZStream* s, int flush);
-        [LibraryImport("libz.1.dylib", EntryPoint = "deflate")] internal static partial int Deflate(ZStream* s, int flush);
-        [LibraryImport("libz.1.dylib", EntryPoint = "inflateSetDictionary")] internal static partial int InflateDictionary(ZStream* s, byte* data, uint length);
-        [LibraryImport("libz.1.dylib", EntryPoint = "deflateSetDictionary")] internal static partial int DeflateDictionary(ZStream* s, byte* data, uint length);
-        [LibraryImport("libz.1.dylib", EntryPoint = "inflateReset")] internal static partial int Reset(ZStream* s);
-        [LibraryImport("libz.1.dylib", EntryPoint = "inflateEnd")] internal static partial int InflateEnd(ZStream* s);
-        [LibraryImport("libz.1.dylib", EntryPoint = "deflateEnd")] internal static partial int DeflateEnd(ZStream* s);
+        [LibraryImport("libz.1.dylib", EntryPoint = "inflateInit2_")] internal unsafe static partial int InflateInit(ZStream* s, int window, IntPtr version, int size);
+        [LibraryImport("libz.1.dylib", EntryPoint = "deflateInit2_")] internal unsafe static partial int DeflateInit(ZStream* s, int level, int method, int window, int memory, int strategy, IntPtr version, int size);
+        [LibraryImport("libz.1.dylib", EntryPoint = "inflate")] internal unsafe static partial int Inflate(ZStream* s, int flush);
+        [LibraryImport("libz.1.dylib", EntryPoint = "deflate")] internal unsafe static partial int Deflate(ZStream* s, int flush);
+        [LibraryImport("libz.1.dylib", EntryPoint = "inflateSetDictionary")] internal unsafe static partial int InflateDictionary(ZStream* s, byte* data, uint length);
+        [LibraryImport("libz.1.dylib", EntryPoint = "deflateSetDictionary")] internal unsafe static partial int DeflateDictionary(ZStream* s, byte* data, uint length);
+        [LibraryImport("libz.1.dylib", EntryPoint = "inflateReset")] internal unsafe static partial int Reset(ZStream* s);
+        [LibraryImport("libz.1.dylib", EntryPoint = "inflateEnd")] internal unsafe static partial int InflateEnd(ZStream* s);
+        [LibraryImport("libz.1.dylib", EntryPoint = "deflateEnd")] internal unsafe static partial int DeflateEnd(ZStream* s);
     }
     private static class Zlib
     {
         private static bool Darwin => OperatingSystem.IsMacOS();
         private static nint Version() => Darwin ? Mac.Version() : Linux.Version();
-        internal static int Dictionary(ZStream* s, byte* data, uint length, bool decode) =>
+        internal unsafe static int Dictionary(ZStream* s, byte* data, uint length, bool decode) =>
             decode ? (Darwin ? Mac.InflateDictionary(s, data, length) : Linux.InflateDictionary(s, data, length))
                    : (Darwin ? Mac.DeflateDictionary(s, data, length) : Linux.DeflateDictionary(s, data, length));
-        internal static int Reset(ZStream* s) => Darwin ? Mac.Reset(s) : Linux.Reset(s);
-        internal static int Inflate(ZStream* s, int mode) => Darwin ? Mac.Inflate(s, mode) : Linux.Inflate(s, mode);
-        internal static int Deflate(ZStream* s, int mode) => Darwin ? Mac.Deflate(s, mode) : Linux.Deflate(s, mode);
-        internal static int InflateEnd(ZStream* s) => Darwin ? Mac.InflateEnd(s) : Linux.InflateEnd(s);
-        internal static int DeflateEnd(ZStream* s) => Darwin ? Mac.DeflateEnd(s) : Linux.DeflateEnd(s);
-        internal static int InflateInit(ZStream* s, int window) =>
+        internal unsafe static int Reset(ZStream* s) => Darwin ? Mac.Reset(s) : Linux.Reset(s);
+        internal unsafe static int Inflate(ZStream* s, int mode) => Darwin ? Mac.Inflate(s, mode) : Linux.Inflate(s, mode);
+        internal unsafe static int Deflate(ZStream* s, int mode) => Darwin ? Mac.Deflate(s, mode) : Linux.Deflate(s, mode);
+        internal unsafe static int InflateEnd(ZStream* s) => Darwin ? Mac.InflateEnd(s) : Linux.InflateEnd(s);
+        internal unsafe static int DeflateEnd(ZStream* s) => Darwin ? Mac.DeflateEnd(s) : Linux.DeflateEnd(s);
+        internal unsafe static int InflateInit(ZStream* s, int window) =>
             Darwin ? Mac.InflateInit(s, window, Version(), sizeof(ZStream))
                    : Linux.InflateInit(s, window, Version(), sizeof(ZStream));
 
-        internal static int DeflateInit(ZStream* s, int window, DeflateSettings options) =>
+        internal unsafe static int DeflateInit(ZStream* s, int window, DeflateSettings options) =>
             Darwin ? Mac.DeflateInit(s, options.Level, 8, window, options.Memory, options.Strategy, Version(), sizeof(ZStream))
                    : Linux.DeflateInit(s, options.Level, 8, window, options.Memory, options.Strategy, Version(), sizeof(ZStream));
     }
@@ -72,7 +72,8 @@ public static unsafe partial class streams_compression
 
     public sealed class NativeCodec : IDisposable
     {
-        private ZStream* stream;
+        // zlib retains this address across calls. Pin both windows until the step ends.
+        private unsafe ZStream* stream;
         private readonly bool decode, strict;
         private bool members, detect;
         private readonly CodecInput input = new();
@@ -94,21 +95,27 @@ public static unsafe partial class streams_compression
             if (members && (!decode || window < 16 || window > 31)) throw new ArgumentException("Multiple members require a gzip decoder");
             this.decode = decode; this.members = members; detect = decode && window >= 32 && window <= 47;
             // zlib records the address of this structure between calls.
-            stream = (ZStream*)NativeMemory.AllocZeroed((nuint)sizeof(ZStream));
+            unsafe { stream = (ZStream*)NativeMemory.AllocZeroed((nuint)sizeof(ZStream)); }
             try
             {
-                int status = decode ? Zlib.InflateInit(stream, window)
-                                    : Zlib.DeflateInit(stream, window, deflate);
-                if (status != 0) throw new InvalidDataException($"Z_STREAM_ERROR: zlib initialization failed: {status}");
+                unsafe
+                {
+                    int status = decode ? Zlib.InflateInit(stream, window)
+                                        : Zlib.DeflateInit(stream, window, deflate);
+                    if (status != 0) throw new InvalidDataException($"Z_STREAM_ERROR: zlib initialization failed: {status}");
+                }
                 disposed = false;
                 if (dictionary is { Length: > 0 } && ((!decode && window <= 15) || (decode && window < 0))) SetDictionary();
             }
             catch
             {
-                if (!disposed) { if (decode) Zlib.InflateEnd(stream); else Zlib.DeflateEnd(stream); }
+                if (!disposed) { unsafe { if (decode) Zlib.InflateEnd(stream); else Zlib.DeflateEnd(stream); } }
                 disposed = true;
-                NativeMemory.Free(stream);
-                stream = null;
+                unsafe
+                {
+                    NativeMemory.Free(stream);
+                    stream = null;
+                }
                 throw;
             }
         }
@@ -116,18 +123,25 @@ public static unsafe partial class streams_compression
         private void SetDictionary()
         {
             if (dictionary is null) throw new InvalidDataException("Z_NEED_DICT: Missing dictionary");
-            fixed (byte* p = dictionary)
-                if (Zlib.Dictionary(stream, p, (uint)dictionary.Length, decode) != 0)
-                    throw new InvalidDataException("Z_NEED_DICT: Bad dictionary");
+            unsafe
+            {
+                // A missing dictionary has distinct semantics from an input range.
+                fixed (byte* p = dictionary)
+                    if (Zlib.Dictionary(stream, p, (uint)dictionary.Length, decode) != 0)
+                        throw new InvalidDataException("Z_NEED_DICT: Bad dictionary");
+            }
         }
         ~NativeCodec() { Dispose(); }
         public void Dispose()
         {
             if (disposed) return;
             disposed = true;
-            if (decode) Zlib.InflateEnd(stream);
-            else Zlib.DeflateEnd(stream);
-            NativeMemory.Free(stream); stream = null;
+            unsafe
+            {
+                if (decode) Zlib.InflateEnd(stream);
+                else Zlib.DeflateEnd(stream);
+                NativeMemory.Free(stream); stream = null;
+            }
             GC.SuppressFinalize(this);
         }
         internal void Put(byte[] data, bool final)
@@ -172,40 +186,46 @@ public static unsafe partial class streams_compression
                 if (boundary)
                 {
                     if (data[input.Offset] == 0) { padding = true; input.Consumed(true); return 0; }
-                    int reset = Zlib.Reset(stream);
-                    if (reset != 0) throw new InvalidDataException("Z_STREAM_ERROR: Cannot reset gzip inflater");
+                    unsafe
+                    {
+                        int reset = Zlib.Reset(stream);
+                        if (reset != 0) throw new InvalidDataException("Z_STREAM_ERROR: Cannot reset gzip inflater");
+                    }
                     boundary = false;
                 }
                 int before = data.Length - input.Offset;
                 int status;
                 int mode = input.Final ? finishMode : flushMode;
-                fixed (byte* source = data, target = output)
+                unsafe
                 {
-                    stream->NextIn = before == 0 ? IntPtr.Zero : (IntPtr)(source + input.Offset);
-                    stream->AvailIn = (uint)before;
-                    stream->NextOut = (IntPtr)target; stream->AvailOut = (uint)output.Length;
-                    status = decode ? Zlib.Inflate(stream, mode) : Zlib.Deflate(stream, mode);
-                    input.Offset += before - (int)stream->AvailIn;
-                    stream->NextIn = IntPtr.Zero; stream->NextOut = IntPtr.Zero;
+                    fixed (byte* source = data, target = output)
+                    {
+                        stream->NextIn = before == 0 ? IntPtr.Zero : (IntPtr)(source + input.Offset);
+                        stream->AvailIn = (uint)before;
+                        stream->NextOut = (IntPtr)target; stream->AvailOut = (uint)output.Length;
+                        status = decode ? Zlib.Inflate(stream, mode) : Zlib.Deflate(stream, mode);
+                        input.Offset += before - (int)stream->AvailIn;
+                        stream->NextIn = IntPtr.Zero; stream->NextOut = IntPtr.Zero;
+                    }
+                    int count = output.Length - (int)stream->AvailOut;
+                    int consumed = before - (int)stream->AvailIn;
+                    if (status == 1)
+                    {
+                        if (stream->AvailIn != 0 && !members && strict) throw new InvalidDataException("Unexpected bytes after compressed data");
+                        boundary = members;
+                        if (!boundary || stream->AvailIn == 0) input.Consumed(!boundary || input.Final);
+                    }
+                    else if (status == 2) { SetDictionary(); continue; }
+                    else if (status != 0 && status != -5) throw new InvalidDataException(strict ? $"Invalid compressed data: {status}" : status switch
+                    {
+                        -3 => "Z_DATA_ERROR: invalid compressed data",
+                        -4 => "Z_MEM_ERROR: insufficient memory",
+                        _ => "Z_STREAM_ERROR: invalid stream state"
+                    });
+                    else if (stream->AvailIn == 0 && mode != 4 && count < output.Length) input.Consumed(input.Final);
+                    else if (consumed == 0 && count == 0) throw new InvalidDataException(strict ? "Incomplete compressed data" : "Z_BUF_ERROR: unexpected end of file");
+                    if (count != 0) return count;
                 }
-                int count = output.Length - (int)stream->AvailOut;
-                int consumed = before - (int)stream->AvailIn;
-                if (status == 1)
-                {
-                    if (stream->AvailIn != 0 && !members && strict) throw new InvalidDataException("Unexpected bytes after compressed data");
-                    boundary = members;
-                    if (!boundary || stream->AvailIn == 0) input.Consumed(!boundary || input.Final);
-                }
-                else if (status == 2) { SetDictionary(); continue; }
-                else if (status != 0 && status != -5) throw new InvalidDataException(strict ? $"Invalid compressed data: {status}" : status switch
-                {
-                    -3 => "Z_DATA_ERROR: invalid compressed data",
-                    -4 => "Z_MEM_ERROR: insufficient memory",
-                    _ => "Z_STREAM_ERROR: invalid stream state"
-                });
-                else if (stream->AvailIn == 0 && mode != 4 && count < output.Length) input.Consumed(input.Final);
-                else if (consumed == 0 && count == 0) throw new InvalidDataException(strict ? "Incomplete compressed data" : "Z_BUF_ERROR: unexpected end of file");
-                if (count != 0) return count;
                 if (!input.Pending) return 0;
             }
         }
@@ -214,8 +234,7 @@ public static unsafe partial class streams_compression
     public static uint crc32(ReadOnlySpan<byte> data, uint value)
     {
         if (data.IsEmpty) return value;
-        fixed (byte* p = data)
-            return (uint)(OperatingSystem.IsMacOS() ? Mac.Crc(value, p, (uint)data.Length) : Linux.Crc(value, p, (uint)data.Length));
+        return (uint)(OperatingSystem.IsMacOS() ? Mac.Crc(value, data, (uint)data.Length) : Linux.Crc(value, data, (uint)data.Length));
     }
 
     public static NativeCodec nativeCodec(int window, bool decompress, bool members) => new(window, decompress, members);

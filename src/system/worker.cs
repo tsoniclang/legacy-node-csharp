@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 internal static partial class WorkerIdentity
 {
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial int getsockopt(int fd, int level, int name, void* value, ref uint length);
+    [LibraryImport("libc", SetLastError = true)] private static partial int getsockopt(int fd, int level, int name, Span<int> value, ref uint length);
     [LibraryImport("libc", SetLastError = true)] private static partial int ioctl(int fd, nuint request);
     [LibraryImport("libc")] private static partial int getppid();
     [LibraryImport("libc")] private static partial int close(int fd);
@@ -19,19 +19,19 @@ internal static partial class WorkerIdentity
     private static int identity;
     private static CancellationTokenRegistration registration;
 
-    private static unsafe int Peer(int descriptor)
+    private static int Peer(int descriptor)
     {
         if (OperatingSystem.IsLinux())
         {
-            int* cred = stackalloc int[3];
+            Span<int> cred = stackalloc int[3];
             uint length = 12;
             return getsockopt(descriptor, 1, 17, cred, ref length) == 0 && length == 12 ? cred[0] : -1;
         }
         if (OperatingSystem.IsMacOS())
         {
-            int pid = 0;
+            Span<int> pid = stackalloc int[1];
             uint length = 4;
-            return getsockopt(descriptor, 0, 2, &pid, ref length) == 0 && length == 4 ? pid : -1;
+            return getsockopt(descriptor, 0, 2, pid, ref length) == 0 && length == 4 ? pid[0] : -1;
         }
         return -1;
     }

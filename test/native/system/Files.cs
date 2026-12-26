@@ -28,6 +28,7 @@ public static class FileProbe
             using (var fd = F.open(file, "r+", false, 0))
             {
                 var data = new byte[2];
+                if (fd.read(null, data.AsSpan(2)) != 0 || fd.write(data.AsSpan(2), null) != 0) throw new Exception("empty transfer");
                 if (fd.read(1, data) != 2 || data[0] != 'e' || data[1] != 'l') throw new Exception("position read");
                 var write = fd.writeAsync(new byte[] { 88 }, 1);
                 await fd.closeAsync();

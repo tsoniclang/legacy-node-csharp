@@ -28,7 +28,7 @@ public static partial class dns_native
                     if ((item.Events & 4) != 0 && (item.Returned & ~1) != 0) output = item.Fd;
                     break;
                 }
-                unsafe { DnsCares.Process(owner.Pointer, input, output); }
+                { DnsCares.Process(owner.Pointer, input, output); }
             }
         }
         catch (Exception failure) { q.Failure = failure; }

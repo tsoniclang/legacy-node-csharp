@@ -5,12 +5,12 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-internal static unsafe partial class ChildSpawn
+internal static partial class ChildSpawn
 {
     [LibraryImport("libc", SetLastError = true)]
-    private static partial int pipe(int* fd);
+    private static partial int pipe(Span<int> fd);
     [LibraryImport("libc", SetLastError = true)]
-    private static partial int pipe2(int* fd, int flags);
+    private static partial int pipe2(Span<int> fd, int flags);
     [LibraryImport("libc", SetLastError = true)]
     private static partial int fcntl(int fd, int command);
     [LibraryImport("libc")]
@@ -18,33 +18,33 @@ internal static unsafe partial class ChildSpawn
     [LibraryImport("libc", SetLastError = true)]
     private static partial int ioctl(int fd, nuint command);
     [LibraryImport("libc")]
-    private static partial int posix_spawn_file_actions_init(void* p);
+    private static partial int posix_spawn_file_actions_init(Span<ulong> p);
     [LibraryImport("libc")]
-    private static partial int posix_spawn_file_actions_destroy(void* p);
+    private static partial int posix_spawn_file_actions_destroy(Span<ulong> p);
     [LibraryImport("libc")]
-    private static partial int posix_spawnattr_init(void* p);
+    private static partial int posix_spawnattr_init(Span<ulong> p);
     [LibraryImport("libc")]
-    private static partial int posix_spawnattr_destroy(void* p);
+    private static partial int posix_spawnattr_destroy(Span<ulong> p);
     [LibraryImport("libc")]
-    private static partial int posix_spawnattr_setflags(void* p, short flags);
+    private static partial int posix_spawnattr_setflags(Span<ulong> p, short flags);
     [LibraryImport("libc")]
-    private static partial int posix_spawnattr_setsigmask(void* p, void* set);
+    private static partial int posix_spawnattr_setsigmask(Span<ulong> p, Span<ulong> set);
     [LibraryImport("libc")]
-    private static partial int posix_spawnattr_setsigdefault(void* p, void* set);
+    private static partial int posix_spawnattr_setsigdefault(Span<ulong> p, Span<ulong> set);
     [LibraryImport("libc")]
-    private static partial int sigfillset(void* set);
+    private static partial int sigfillset(Span<ulong> set);
     [LibraryImport("libc")]
-    private static partial int sigemptyset(void* set);
+    private static partial int sigemptyset(Span<ulong> set);
     [LibraryImport("libc")]
-    private static partial int posix_spawn_file_actions_adddup2(void* p, int source, int target);
+    private static partial int posix_spawn_file_actions_adddup2(Span<ulong> p, int source, int target);
     [LibraryImport("libc")]
-    private static partial int posix_spawn_file_actions_addinherit_np(void* p, int source);
+    private static partial int posix_spawn_file_actions_addinherit_np(Span<ulong> p, int source);
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int posix_spawn_file_actions_addchdir_np(void* p, string path);
+    private static partial int posix_spawn_file_actions_addchdir_np(Span<ulong> p, string path);
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int posix_spawn_file_actions_addopen(void* p, int fd, string path, int flags, uint mode);
+    private static partial int posix_spawn_file_actions_addopen(Span<ulong> p, int fd, string path, int flags, uint mode);
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int posix_spawn(int* pid, string path, void* actions, void* attrs, nint* args, nint* env);
+    private static partial int posix_spawn(out int pid, string path, Span<ulong> actions, Span<ulong> attrs, ReadOnlySpan<nint> args, ReadOnlySpan<nint> env);
     private static void Check(int code)
     {
         if (code != 0)
@@ -53,7 +53,7 @@ internal static unsafe partial class ChildSpawn
 
     internal static (SafeFileHandle Read, SafeFileHandle Write) Pipe()
     {
-        int* fds = stackalloc int[2];
+        Span<int> fds = stackalloc int[2];
         bool mac = OperatingSystem.IsMacOS();
         if ((mac ? pipe(fds) : pipe2(fds, 0x80000)) != 0)
             throw HostError.Failure(Marshal.GetLastPInvokeError(), "pipe");
@@ -118,7 +118,7 @@ internal static unsafe partial class ChildSpawn
         }
     }
 
-    private static void Attach(child_process_system.NativePlan plan, ulong* actions, List<SafeFileHandle> ends, SafeFileHandle? [] parents)
+    private static void Attach(child_process_system.NativePlan plan, Span<ulong> actions, List<SafeFileHandle> ends, SafeFileHandle? [] parents)
     {
         bool mac = OperatingSystem.IsMacOS();
         for (int i = 0; i < 3; i++)
@@ -146,46 +146,43 @@ internal static unsafe partial class ChildSpawn
         }
     }
 
-    private static int Search(child_process_system.NativePlan plan, string path, ulong* actions, ulong* attrs, out int pid)
+    private static int Search(child_process_system.NativePlan plan, string path, Span<ulong> actions, Span<ulong> attrs, out int pid)
     {
         int id = -1;
         if (path.Contains('\0'))
             throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in search path");
         using var args = new Strings(plan.Arguments);
         using var environment = new Strings(plan.Environment is null ? ProcessEnvironment.Snapshot().Select(static pair => pair.Key + "=" + pair.Value) : plan.Environment);
-        fixed (nint* argv = args.Pointers, env = environment.Pointers)
+        bool denied = false, notDirectory = false;
+        foreach (string folder in plan.File.Contains('/') ? new[]
         {
-            bool denied = false, notDirectory = false;
-            foreach (string folder in plan.File.Contains('/') ? new[]
-            {
-                ""
-            }
-
-            : path.Split(':'))
-            {
-                string candidate = folder.Length == 0 ? plan.File : folder + "/" + plan.File;
-                int code = posix_spawn(&id, candidate, actions, attrs, argv, env);
-                if (code == 0)
-                {
-                    pid = id;
-                    return 0;
-                }
-
-                if (code == 13)
-                    denied = true;
-                else if (code == 20)
-                    notDirectory = true;
-                else if (code != 2)
-                {
-                    pid = -1;
-                    return code;
-                }
-            }
-
-            pid = -1;
-            return denied ? 13 : notDirectory &&
-                (plan.File.Contains('/') || plan.Cwd is not null && !System.IO.Directory.Exists(plan.Cwd)) ? 20 : 2;
+            ""
         }
+
+        : path.Split(':'))
+        {
+            string candidate = folder.Length == 0 ? plan.File : folder + "/" + plan.File;
+            int code = posix_spawn(out id, candidate, actions, attrs, args.Pointers, environment.Pointers);
+            if (code == 0)
+            {
+                pid = id;
+                return 0;
+            }
+
+            if (code == 13)
+                denied = true;
+            else if (code == 20)
+                notDirectory = true;
+            else if (code != 2)
+            {
+                pid = -1;
+                return code;
+            }
+        }
+
+        pid = -1;
+        return denied ? 13 : notDirectory &&
+            (plan.File.Contains('/') || plan.Cwd is not null && !System.IO.Directory.Exists(plan.Cwd)) ? 20 : 2;
     }
 
     // Aligned storage for the largest supported POSIX file-actions, attributes
@@ -193,12 +190,12 @@ internal static unsafe partial class ChildSpawn
     internal static int Launch(@child_process_system.NativePlan plan, string path, SafeFileHandle? [] parents, out int pid)
     {
         bool mac = OperatingSystem.IsMacOS();
-        ulong* actions = stackalloc ulong[10];
-        ulong* attrs = stackalloc ulong[42];
-        ulong* empty = stackalloc ulong[16];
-        ulong* defaults = stackalloc ulong[16];
-        *actions = 0;
-        *attrs = 0;
+        Span<ulong> actions = stackalloc ulong[10];
+        Span<ulong> attrs = stackalloc ulong[42];
+        Span<ulong> empty = stackalloc ulong[16];
+        Span<ulong> defaults = stackalloc ulong[16];
+        actions[0] = 0;
+        attrs[0] = 0;
         Check(posix_spawn_file_actions_init(actions));
         try
         {
@@ -207,8 +204,8 @@ internal static unsafe partial class ChildSpawn
             {
                 if (mac)
                 {
-                    *empty = 0;
-                    *defaults = uint.MaxValue;
+                    empty[0] = 0;
+                    defaults[0] = uint.MaxValue;
                 }
                 else
                 {

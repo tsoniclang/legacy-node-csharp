@@ -6,12 +6,12 @@ using System.Runtime.InteropServices;
 using System.Text;
 using static Http2Frames;
 
-public static unsafe partial class http2_engine
+public static partial class http2_engine
 {
     private static void Check(int status) { if (status < 0) throw new InvalidDataException($"ERR_HTTP2_SESSION_ERROR: nghttp2 returned {status}"); }
     [StructLayout(LayoutKind.Sequential)] private struct Priority { internal int Parent, Weight; internal byte Exclusive; }
-    [StructLayout(LayoutKind.Sequential)] private struct NameValue { internal byte* Name; internal byte* Value; internal nuint NameLength, ValueLength; internal byte Flags; }
-    [StructLayout(LayoutKind.Sequential)] private struct Provider { internal nint Source; internal delegate* unmanaged[Cdecl]<nint,int,byte*,nuint,uint*,nint,nint,nint> Read; }
+    [StructLayout(LayoutKind.Sequential)] private struct NameValue { internal unsafe byte* Name; internal unsafe byte* Value; internal nuint NameLength, ValueLength; internal byte Flags; }
+    [StructLayout(LayoutKind.Sequential)] private struct Provider { internal nint Source; internal unsafe delegate* unmanaged[Cdecl]<nint,int,byte*,nuint,uint*,nint,nint,nint> Read; }
     public sealed class NativeSession : SafeHandle
     {
         internal readonly Context Data;
@@ -28,14 +28,14 @@ public static unsafe partial class http2_engine
             nint callbacks = 0, options = 0;
             try
             {
-                Check(session_callbacks_new(&callbacks));
+                Check(session_callbacks_new(out callbacks));
                 SetCallbacks(callbacks);
-                Check(option_new(&options));
+                Check(option_new(out options));
                 option_set_no_auto_window_update(options, 1);
                 option_set_peer_max_concurrent_streams(options, maximum);
                 nint session = 0, data = GCHandle.ToIntPtr(context);
-                Check(server ? session_server_new2(&session, callbacks, data, options)
-                             : session_client_new2(&session, callbacks, data, options));
+                Check(server ? session_server_new2(out session, callbacks, data, options)
+                             : session_client_new2(out session, callbacks, data, options));
                 SetHandle(session);
             }
             catch { context.Free(); throw; }
@@ -56,20 +56,23 @@ public static unsafe partial class http2_engine
 
     private static void SetCallbacks(nint c)
     {
-        session_callbacks_set_on_begin_headers_callback(c,
-            (nint)(delegate* unmanaged[Cdecl]<nint,Header*,nint,int>)&Begin);
-        session_callbacks_set_on_header_callback(c,
-            (nint)(delegate* unmanaged[Cdecl]<nint,Header*,byte*,nuint,byte*,nuint,byte,nint,int>)&Field);
-        session_callbacks_set_on_data_chunk_recv_callback(c,
-            (nint)(delegate* unmanaged[Cdecl]<nint,byte,int,byte*,nuint,nint,int>)&Data);
-        session_callbacks_set_on_frame_recv_callback(c,
-            (nint)(delegate* unmanaged[Cdecl]<nint,Header*,nint,int>)&Receive);
-        session_callbacks_set_on_stream_close_callback(c,
-            (nint)(delegate* unmanaged[Cdecl]<nint,int,uint,nint,int>)&Closed);
-        session_callbacks_set_on_frame_send_callback(c,
-            (nint)(delegate* unmanaged[Cdecl]<nint,Header*,nint,int>)&Sent);
-        session_callbacks_set_on_frame_not_send_callback(c,
-            (nint)(delegate* unmanaged[Cdecl]<nint,Header*,int,nint,int>)&Unsent);
+        unsafe
+        {
+            session_callbacks_set_on_begin_headers_callback(c,
+                (nint)(delegate* unmanaged[Cdecl]<nint,Header*,nint,int>)&Begin);
+            session_callbacks_set_on_header_callback(c,
+                (nint)(delegate* unmanaged[Cdecl]<nint,Header*,byte*,nuint,byte*,nuint,byte,nint,int>)&Field);
+            session_callbacks_set_on_data_chunk_recv_callback(c,
+                (nint)(delegate* unmanaged[Cdecl]<nint,byte,int,byte*,nuint,nint,int>)&Data);
+            session_callbacks_set_on_frame_recv_callback(c,
+                (nint)(delegate* unmanaged[Cdecl]<nint,Header*,nint,int>)&Receive);
+            session_callbacks_set_on_stream_close_callback(c,
+                (nint)(delegate* unmanaged[Cdecl]<nint,int,uint,nint,int>)&Closed);
+            session_callbacks_set_on_frame_send_callback(c,
+                (nint)(delegate* unmanaged[Cdecl]<nint,Header*,nint,int>)&Sent);
+            session_callbacks_set_on_frame_not_send_callback(c,
+                (nint)(delegate* unmanaged[Cdecl]<nint,Header*,int,nint,int>)&Unsent);
+        }
     }
 
     public sealed class NativeEvent
@@ -82,7 +85,7 @@ public static unsafe partial class http2_engine
     public static void nativeSubmit(NativeSession s, ReadOnlySpan<uint> settings)
     {
         if (settings.Length % 2 != 0) throw new InvalidDataException("ERR_HTTP2_SESSION_ERROR: Incomplete settings");
-        fixed (uint* p = settings) Check(submit_settings(s, 0, p, (nuint)(settings.Length / 2)));
+        Check(submit_settings(s, 0, settings, (nuint)(settings.Length / 2)));
     }
 
     public static uint[] nativeSettings(NativeSession s, bool peer)
@@ -95,16 +98,13 @@ public static unsafe partial class http2_engine
 
     public static void nativeFeed(NativeSession s, ReadOnlySpan<byte> bytes)
     {
-        fixed (byte* p = bytes)
+        int off = 0;
+        while (off < bytes.Length)
         {
-            int off = 0;
-            while (off < bytes.Length)
-            {
-                nint n = session_mem_recv2(s, p + off, (nuint)(bytes.Length - off));
-                if (n <= 0 || n > bytes.Length - off)
-                    throw new InvalidDataException($"ERR_HTTP2_SESSION_ERROR: Invalid HTTP/2 input ({n})");
-                off += (int)n;
-            }
+            nint n = session_mem_recv2(s, bytes[off..], (nuint)(bytes.Length - off));
+            if (n <= 0 || n > bytes.Length - off)
+                throw new InvalidDataException($"ERR_HTTP2_SESSION_ERROR: Invalid HTTP/2 input ({n})");
+            off += (int)n;
         }
         if (s.Data.Received == 0) return;
         Check(session_consume_connection(s, checked((nuint)s.Data.Received)));
@@ -116,11 +116,14 @@ public static unsafe partial class http2_engine
         using var output = new MemoryStream();
         while (output.Length < 65536)
         {
-            byte* p = null;
-            nint n = session_mem_send2(s, &p);
-            if (n == 0) break;
-            if (n < 0) throw new InvalidDataException($"ERR_HTTP2_SESSION_ERROR: Invalid HTTP/2 output ({n})");
-            output.Write(new ReadOnlySpan<byte>(p, checked((int)n)));
+            unsafe
+            {
+                byte* p = null;
+                nint n = session_mem_send2(s, &p);
+                if (n == 0) break;
+                if (n < 0) throw new InvalidDataException($"ERR_HTTP2_SESSION_ERROR: Invalid HTTP/2 output ({n})");
+                output.Write(new ReadOnlySpan<byte>(p, checked((int)n)));
+            }
         }
         GC.KeepAlive(s);
         if (output.Length == 0) return [];
@@ -150,26 +153,29 @@ public static unsafe partial class http2_engine
         foreach (var field in fields) length = checked(length + Encoding.UTF8.GetByteCount(field));
         var bytes = GC.AllocateUninitializedArray<byte>(checked(length + 1));
         var entries = new NameValue[fields.Length / 2];
-        fixed (byte* data = bytes)
-        fixed (NameValue* pairs = entries)
+        unsafe
         {
-            int off = 0;
-            for (int i = 0; i < entries.Length; i++)
+            // Header entries point into the encoded bytes until nghttp2 copies the fields.
+            fixed (byte* data = bytes)
             {
-                pairs[i].Name = data + off;
-                int n = Encoding.UTF8.GetBytes(fields[2 * i], bytes.AsSpan(off));
-                pairs[i].NameLength = (nuint)n;
-                off += n;
-                pairs[i].Value = data + off;
-                n = Encoding.UTF8.GetBytes(fields[2 * i + 1], bytes.AsSpan(off));
-                pairs[i].ValueLength = (nuint)n;
-                off += n;
+                int off = 0;
+                for (int i = 0; i < entries.Length; i++)
+                {
+                    entries[i].Name = data + off;
+                    int n = Encoding.UTF8.GetBytes(fields[2 * i], bytes.AsSpan(off));
+                    entries[i].NameLength = (nuint)n;
+                    off += n;
+                    entries[i].Value = data + off;
+                    n = Encoding.UTF8.GetBytes(fields[2 * i + 1], bytes.AsSpan(off));
+                    entries[i].ValueLength = (nuint)n;
+                    off += n;
+                }
+                Priority priority = new() { Weight = 16, Exclusive = 1 };
+                int result = submit_headers(s, ending ? (byte)1 : (byte)0, id,
+                    exclusive ? &priority : null, entries, (nuint)entries.Length, 0);
+                Check(result);
+                return (uint)result;
             }
-            Priority priority = new() { Weight = 16, Exclusive = 1 };
-            int result = submit_headers(s, ending ? (byte)1 : (byte)0, id,
-                exclusive ? &priority : null, pairs, (nuint)entries.Length, 0);
-            Check(result);
-            return (uint)result;
         }
     }
 
@@ -178,9 +184,12 @@ public static unsafe partial class http2_engine
         int key = (int)id;
         if (!s.Data.Bodies.TryAdd(key, new Body(bytes)))
             throw new InvalidOperationException("ERR_HTTP2_STREAM_ERROR: A write is already pending");
-        Provider source = new() { Read = &Read };
-        try { Check(submit_data2(s, ending ? (byte)1 : (byte)0, key, &source)); }
-        catch { s.Data.Bodies.Remove(key); throw; }
+        unsafe
+        {
+            Provider source = new() { Read = &Read };
+            try { Check(submit_data2(s, ending ? (byte)1 : (byte)0, key, in source)); }
+            catch { s.Data.Bodies.Remove(key); throw; }
+        }
     }
     public static void nativeConsume(NativeSession s, uint id, uint count) =>
         Check(session_consume_stream(s, (int)id, count));
@@ -189,8 +198,8 @@ public static unsafe partial class http2_engine
     public static void nativePing(NativeSession s, ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length != 8) throw new InvalidDataException("ERR_HTTP2_PING_LENGTH: A ping payload must be eight bytes");
-        fixed (byte* p = bytes) Check(submit_ping(s, 0, p));
+        Check(submit_ping(s, 0, bytes));
     }
-    public static void nativeGoaway(NativeSession s) =>
+    public unsafe static void nativeGoaway(NativeSession s) =>
         Check(submit_goaway(s, 0, session_get_last_proc_stream_id(s), 0, null, 0));
 }

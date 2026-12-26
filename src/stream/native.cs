@@ -37,8 +37,8 @@ public static partial class stream_native
         internal bool Paused, Closed;
         internal Adoption(NativeStream state, bool owns) { State = state; Owns = owns; }
     }
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial nint read(int fd, void* buffer, nuint count);
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial nint write(int fd, void* buffer, nuint count);
+    [LibraryImport("libc", SetLastError = true)] private static partial nint read(int fd, Span<byte> buffer, nuint count);
+    [LibraryImport("libc", SetLastError = true)] private static partial nint write(int fd, ReadOnlySpan<byte> buffer, nuint count);
     internal static NativeStream childPipe(SafeFileHandle owned) =>
         new() { Descriptor = checked((int)owned.DangerousGetHandle()), OwnedFd = owned, Auto = true };
     internal static NativeStream standard(int fd) => new() { Descriptor = fd };
@@ -137,7 +137,7 @@ public static partial class stream_native
         else { if (s.Position.HasValue) s.Position += data.Length; s.Ready = data; }
         Notify(s);
     }
-    public static unsafe byte[]? takeBytes(Adoption port)
+    public static byte[]? takeBytes(Adoption port)
     {
         var s = port.State;
         if (s.Error is not null) throw new IOException(s.Error);
@@ -145,20 +145,17 @@ public static partial class stream_native
         if (s.Descriptor is int fd && DescriptorWait.Ready(fd, 1))
         {
             var data = GC.AllocateUninitializedArray<byte>(checked((int)s.Count));
-            fixed (byte* p = data)
+            nint n;
+            do { n = read(fd, data, (nuint)data.Length); } while (n < 0 && Marshal.GetLastPInvokeError() == 4);
+            if (n < 0)
             {
-                nint n;
-                do { n = read(fd, p, (nuint)data.Length); } while (n < 0 && Marshal.GetLastPInvokeError() == 4);
-                if (n < 0)
-                {
-                    int error = Marshal.GetLastPInvokeError();
-                    if (error == (OperatingSystem.IsMacOS() ? 35 : 11)) return null;
-                    throw HostError.Failure(error, "stream");
-                }
-                if (n == 0) { s.Eof = true; if (s.Auto) closePort(port); return null; }
-                Array.Resize(ref data, checked((int)n));
-                return data;
+                int error = Marshal.GetLastPInvokeError();
+                if (error == (OperatingSystem.IsMacOS() ? 35 : 11)) return null;
+                throw HostError.Failure(error, "stream");
             }
+            if (n == 0) { s.Eof = true; if (s.Auto) closePort(port); return null; }
+            Array.Resize(ref data, checked((int)n));
+            return data;
         }
         var result = s.Ready; s.Ready = null; return result;
     }
@@ -187,25 +184,22 @@ public static partial class stream_native
     {
         if (port.State.Position.HasValue) port.State.Position += count;
     }
-    public static unsafe uint writeSome(Adoption port, ReadOnlySpan<byte> data, uint offset)
+    public static uint writeSome(Adoption port, ReadOnlySpan<byte> data, uint offset)
     {
         int fd = port.State.Descriptor ?? throw Closed();
         if (offset > data.Length) throw Closed();
         if (!DescriptorWait.Ready(fd, 4)) return 0;
         var part = data[(int)offset..];
         if (part.Length > 4096) part = part[..4096];
-        fixed (byte* p = part)
+        nint n;
+        do { n = write(fd, part, (nuint)part.Length); } while (n < 0 && Marshal.GetLastPInvokeError() == 4);
+        if (n < 0)
         {
-            nint n;
-            do { n = write(fd, p, (nuint)part.Length); } while (n < 0 && Marshal.GetLastPInvokeError() == 4);
-            if (n < 0)
-            {
-                int error = Marshal.GetLastPInvokeError();
-                if (error == (OperatingSystem.IsMacOS() ? 35 : 11)) return 0;
-                throw HostError.Failure(error, "stream");
-            }
-            return checked((uint)n);
+            int error = Marshal.GetLastPInvokeError();
+            if (error == (OperatingSystem.IsMacOS() ? 35 : 11)) return 0;
+            throw HostError.Failure(error, "stream");
         }
+        return checked((uint)n);
     }
     public static async Task waitWrite(Adoption port) { await PollAsync(port, 4); checkWrite(port); }
     public static void endWriting(Adoption port)

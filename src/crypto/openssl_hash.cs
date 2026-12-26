@@ -4,35 +4,35 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
-internal static unsafe partial class CryptoEvpNative
+internal static partial class CryptoEvpNative
 {
     [StructLayout(LayoutKind.Sequential)] internal struct Parameter
     {
-        internal byte* Key;
+        internal unsafe byte* Key;
         internal uint Type;
-        internal void* Data;
+        internal unsafe void* Data;
         internal nuint Size, Returned;
     }
-    [LibraryImport(Library)] internal static partial nint EVP_MD_fetch(nint lib, byte* name, nint properties);
+    [LibraryImport(Library)] internal static partial nint EVP_MD_fetch(nint lib, ReadOnlySpan<byte> name, nint properties);
     [LibraryImport(Library)] internal static partial void EVP_MD_free(nint md);
     [LibraryImport(Library)] internal static partial int EVP_DigestInit_ex(nint ctx, nint md, nint impl);
     [LibraryImport(Library)] internal static partial int EVP_MD_CTX_copy_ex(nint dest, nint source);
-    [LibraryImport(Library)] internal static partial int EVP_DigestUpdate(nint ctx, byte* data, nuint length);
-    [LibraryImport(Library)] internal static partial int EVP_DigestFinal_ex(nint ctx, byte* output, uint* length);
-    [LibraryImport(Library)] internal static partial nint EVP_MAC_fetch(nint lib, byte* name, nint props);
+    [LibraryImport(Library)] internal static partial int EVP_DigestUpdate(nint ctx, ReadOnlySpan<byte> data, nuint length);
+    [LibraryImport(Library)] internal static partial int EVP_DigestFinal_ex(nint ctx, Span<byte> output, out uint length);
+    [LibraryImport(Library)] internal static partial nint EVP_MAC_fetch(nint lib, ReadOnlySpan<byte> name, nint props);
     [LibraryImport(Library)] internal static partial void EVP_MAC_free(nint mac);
     [LibraryImport(Library)] internal static partial nint EVP_MAC_CTX_new(nint mac);
     [LibraryImport(Library)] internal static partial void EVP_MAC_CTX_free(nint ctx);
-    [LibraryImport(Library)] internal static partial int EVP_MAC_init(nint ctx, byte* key, nuint length, Parameter* parameters);
-    [LibraryImport(Library)] internal static partial int EVP_MAC_update(nint ctx, byte* data, nuint length);
-    [LibraryImport(Library)] internal static partial int EVP_MAC_final(nint ctx, byte* output, nuint* length, nuint size);
+    [LibraryImport(Library)] internal unsafe static partial int EVP_MAC_init(nint ctx, byte* key, nuint length, Parameter* parameters);
+    [LibraryImport(Library)] internal static partial int EVP_MAC_update(nint ctx, ReadOnlySpan<byte> data, nuint length);
+    [LibraryImport(Library)] internal static partial int EVP_MAC_final(nint ctx, Span<byte> output, out nuint length, nuint size);
     [LibraryImport(Library)] internal static partial nuint EVP_MAC_CTX_get_mac_size(nint ctx);
     [LibraryImport(Library)] internal static partial int OPENSSL_init_crypto(ulong flags, nint settings);
-    [LibraryImport(Library)] internal static partial void OBJ_NAME_do_all_sorted(int type, delegate* unmanaged<nint, nint, void> callback, nint state);
+    [LibraryImport(Library)] internal unsafe static partial void OBJ_NAME_do_all_sorted(int type, delegate* unmanaged<nint, nint, void> callback, nint state);
     [LibraryImport(Library)] internal static partial int EVP_MD_get_size(nint md);
 }
 
-internal sealed unsafe class OpenSslHash : IDisposable
+internal sealed class OpenSslHash : IDisposable
 {
     private nint context;
     private readonly int size;
@@ -45,29 +45,30 @@ internal sealed unsafe class OpenSslHash : IDisposable
         if (name.Contains('\0')) throw new ArgumentException("ERR_CRYPTO_INVALID_DIGEST: Invalid digest name");
         byte[] algorithm = Utf8(name);
         this.mac = mac;
-        fixed (byte* label = algorithm)
+        if (!mac)
         {
-            if (!mac)
+            nint md = CryptoEvpNative.EVP_MD_fetch(0, algorithm, 0);
+            if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + name);
+            try
             {
-                nint md = CryptoEvpNative.EVP_MD_fetch(0, label, 0);
-                if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + name);
-                try
-                {
-                    size = CryptoEvpNative.EVP_MD_get_size(md);
-                    if (size <= 0) throw CryptoEvp.Error("EVP_MD_get_size");
-                    context = CryptoEvpNative.EVP_MD_CTX_new();
-                    if (context == 0) throw CryptoEvp.Error("OpenSSL allocation");
-                    Require(CryptoEvpNative.EVP_DigestInit_ex(context, md, 0));
-                }
-                catch { Dispose(); throw; }
-                finally { CryptoEvpNative.EVP_MD_free(md); }
+                size = CryptoEvpNative.EVP_MD_get_size(md);
+                if (size <= 0) throw CryptoEvp.Error("EVP_MD_get_size");
+                context = CryptoEvpNative.EVP_MD_CTX_new();
+                if (context == 0) throw CryptoEvp.Error("OpenSSL allocation");
+                Require(CryptoEvpNative.EVP_DigestInit_ex(context, md, 0));
             }
-            else
+            catch { Dispose(); throw; }
+            finally { CryptoEvpNative.EVP_MD_free(md); }
+        }
+        else
+        {
+            byte[] hmac = Utf8("HMAC"), digest = Utf8("digest");
+            // OSSL_PARAM stores pointers to both labels until MAC initialization returns.
+            unsafe
             {
-                byte[] hmac = Utf8("HMAC"), digest = Utf8("digest");
-                fixed (byte* method = hmac, field = digest, secret = key)
+                fixed (byte* label = algorithm, field = digest, secret = key)
                 {
-                    nint obj = CryptoEvpNative.EVP_MAC_fetch(0, method, 0);
+                    nint obj = CryptoEvpNative.EVP_MAC_fetch(0, hmac, 0);
                     if (obj == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + name);
                     try
                     {
@@ -101,7 +102,7 @@ internal sealed unsafe class OpenSslHash : IDisposable
     {
         CryptoEvp.Start();
         if (context == 0) throw new InvalidOperationException("ERR_CRYPTO_HASH_FINALIZED: Digest already called");
-        try { fixed (byte* p = data) Require(mac ? CryptoEvpNative.EVP_MAC_update(context, p, (nuint)data.Length) : CryptoEvpNative.EVP_DigestUpdate(context, p, (nuint)data.Length)); }
+        try { Require(mac ? CryptoEvpNative.EVP_MAC_update(context, data, (nuint)data.Length) : CryptoEvpNative.EVP_DigestUpdate(context, data, (nuint)data.Length)); }
         finally { GC.KeepAlive(this); }
     }
     internal byte[] Finish()
@@ -112,11 +113,8 @@ internal sealed unsafe class OpenSslHash : IDisposable
         {
             int length = mac ? checked((int)CryptoEvpNative.EVP_MAC_CTX_get_mac_size(context)) : size;
             byte[] output = new byte[length];
-            fixed (byte* p = output)
-            {
-                if (mac) { nuint n = 0; Require(CryptoEvpNative.EVP_MAC_final(context, p, &n, (nuint)length)); Array.Resize(ref output, checked((int)n)); }
-                else { uint n = 0; Require(CryptoEvpNative.EVP_DigestFinal_ex(context, p, &n)); Array.Resize(ref output, checked((int)n)); }
-            }
+            if (mac) { nuint n = 0; Require(CryptoEvpNative.EVP_MAC_final(context, output, out n, (nuint)length)); Array.Resize(ref output, checked((int)n)); }
+            else { uint n = 0; Require(CryptoEvpNative.EVP_DigestFinal_ex(context, output, out n)); Array.Resize(ref output, checked((int)n)); }
             return output;
         }
         finally { Dispose(); }
@@ -131,7 +129,7 @@ internal sealed unsafe class OpenSslHash : IDisposable
     }
 }
 
-internal static unsafe class OpenSslDigests
+internal static class OpenSslDigests
 {
     [StructLayout(LayoutKind.Sequential)] private struct Entry { internal int Type, Alias; internal nint Name, Data; }
     private sealed class Collection : System.Collections.Generic.List<string> { internal Exception? Failure; }
@@ -141,9 +139,12 @@ internal static unsafe class OpenSslDigests
         var list = (Collection)GCHandle.FromIntPtr(data).Target!;
         try
         {
-            var row = (Entry*)item;
-            string? text = Marshal.PtrToStringUTF8(row->Name);
-            if (text is not null) list.Add(text);
+            unsafe
+            {
+                var row = (Entry*)item;
+                string? text = Marshal.PtrToStringUTF8(row->Name);
+                if (text is not null) list.Add(text);
+            }
         }
         catch (Exception e) { list.Failure = e; }
     }
@@ -153,19 +154,16 @@ internal static unsafe class OpenSslDigests
         if (CryptoEvpNative.OPENSSL_init_crypto(0x0c, 0) != 1) throw CryptoEvp.Error("ERR_CRYPTO_OPERATION_FAILED: Algorithm registration");
         var labels = new Collection();
         var handle = GCHandle.Alloc(labels);
-        try { CryptoEvpNative.OBJ_NAME_do_all_sorted(hashes ? 1 : 2, &Collect, GCHandle.ToIntPtr(handle)); }
+        try { unsafe { CryptoEvpNative.OBJ_NAME_do_all_sorted(hashes ? 1 : 2, &Collect, GCHandle.ToIntPtr(handle)); } }
         finally { handle.Free(); }
         if (labels.Failure != null) throw labels.Failure;
         var result = new System.Collections.Generic.List<string>();
         foreach (string name in labels)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(name + '\0');
-            fixed (byte* p = bytes)
-            {
-                nint md = hashes ? CryptoEvpNative.EVP_MD_fetch(0, p, 0) : CryptoEvpNative.EVP_CIPHER_fetch(0, p, 0);
-                if (md != 0) { if (hashes) CryptoEvpNative.EVP_MD_free(md); else CryptoEvpNative.EVP_CIPHER_free(md); result.Add(name); }
-                else CryptoEvpNative.ERR_clear_error();
-            }
+            nint md = hashes ? CryptoEvpNative.EVP_MD_fetch(0, bytes, 0) : CryptoEvpNative.EVP_CIPHER_fetch(0, bytes, 0);
+            if (md != 0) { if (hashes) CryptoEvpNative.EVP_MD_free(md); else CryptoEvpNative.EVP_CIPHER_free(md); result.Add(name); }
+            else CryptoEvpNative.ERR_clear_error();
         }
         return [.. result];
     }

@@ -49,6 +49,7 @@ internal static class CryptoHashProbe
         if (!crypto_native.nodeTimingSafeEqual(abc, abc) || crypto_native.nodeTimingSafeEqual(abc, new byte[3]))
             throw new Exception("Comparison");
         using var extra = crypto_native.createHashNative("sha224");
+        crypto_native.hashUpdateNative(extra, new byte[1].AsSpan(1));
         crypto_native.hashUpdateNative(extra, abc);
         if (crypto_native.hashDigestNative(crypto_native.hashCopyNative(extra)).Length != 28) throw new Exception("EVP clone");
         if (crypto_native.nodeGetCiphers().Length == 0) throw new Exception("Ciphers");

@@ -108,8 +108,8 @@ public static partial class @fs_inotify
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int inotify_add_watch(int fd, string path, uint mask);
     [LibraryImport("libc", SetLastError = true)]
-    private static unsafe partial nint read(SafeFileHandle fd, byte* data, nuint size);
-    private static unsafe string? FileNext(NativeWatch watch)
+    private static partial nint read(SafeFileHandle fd, Span<byte> data, nuint size);
+    private static string? FileNext(NativeWatch watch)
     {
         var fd = watch.FileWatch!;
         if (watch.Target is not null)
@@ -123,8 +123,7 @@ public static partial class @fs_inotify
             if (watch.At == watch.End)
             {
                 nint count;
-                fixed (byte* bytes = watch.Input)
-                { do { count = read(fd, bytes, (nuint)watch.Input.Length); } while (count < 0 && Marshal.GetLastPInvokeError() == 4); }
+                do { count = read(fd, watch.Input, (nuint)watch.Input.Length); } while (count < 0 && Marshal.GetLastPInvokeError() == 4);
                 if (count < 0)
                 {
                     int error = Marshal.GetLastPInvokeError(); if (error == 11) return null;

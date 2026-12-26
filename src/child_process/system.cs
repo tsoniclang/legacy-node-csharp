@@ -18,11 +18,11 @@ public static partial class @child_process_system
     [LibraryImport("libc", SetLastError = true)]
     private static partial int kill(int pid, int signal);
     [LibraryImport("libc", SetLastError = true)]
-    private static unsafe partial int waitpid(int pid, int* status, int flags);
+    private static partial int waitpid(int pid, out int status, int flags);
     [LibraryImport("libc", SetLastError = true)]
-    private static unsafe partial nint read(int fd, byte* data, nuint size);
+    private static partial nint read(int fd, Span<byte> data, nuint size);
     [LibraryImport("libc", SetLastError = true)]
-    private static unsafe partial nint write(int fd, byte* data, nuint size);
+    private static partial nint write(int fd, ReadOnlySpan<byte> data, nuint size);
     public sealed class NativePlan
     {
         internal readonly string File;
@@ -79,12 +79,12 @@ public static partial class @child_process_system
         p.Environment = entries.ToArray();
     }
 
-    private static unsafe int Reap(int pid)
+    private static int Reap(int pid)
     {
         int raw = 0, result;
         do
         {
-            result = waitpid(pid, &raw, 0);
+            result = waitpid(pid, out raw, 0);
         }
         while (result < 0 && Marshal.GetLastPInvokeError() == 4);
         if (result < 0)
@@ -280,7 +280,7 @@ public static partial class @child_process_system
     }
 
     public static Task outputReady(NativeChild c, int index) => Wait(c.Pipes[index], 1, c.PipeWaits[index]);
-    public static unsafe bool readOutput(NativeChild c, int index)
+    public static bool readOutput(NativeChild c, int index)
     {
         var handle = c.Pipes[index];
         if (handle is null)
@@ -289,14 +289,11 @@ public static partial class @child_process_system
         int room = checked((int)Math.Min(65536L, (long)c.Limit - output.Length + 1));
         byte[] block = c.Scratch ??= new byte[room];
         nint n;
-        fixed (byte* p = block)
+        do
         {
-            do
-            {
-                n = read((int)handle.DangerousGetHandle(), p, (nuint)room);
-            }
-            while (n < 0 && Marshal.GetLastPInvokeError() == 4);
+            n = read((int)handle.DangerousGetHandle(), block, (nuint)room);
         }
+        while (n < 0 && Marshal.GetLastPInvokeError() == 4);
 
         if (n < 0)
         {
@@ -355,11 +352,10 @@ public static partial class @child_process_system
         };
     }
 
-    private static unsafe void WriteInput(NativeChild c, int fd, ReadOnlySpan<byte> input, ref int offset)
+    private static void WriteInput(NativeChild c, int fd, ReadOnlySpan<byte> input, ref int offset)
     {
         nint count;
-        fixed (byte* data = input)
-            count = write(fd, data + offset, (nuint)(input.Length - offset));
+        count = write(fd, input[offset..], (nuint)(input.Length - offset));
         if (count > 0)
             offset += (int)count;
         else if (count < 0)

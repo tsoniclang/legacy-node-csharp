@@ -5,7 +5,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 
-public static unsafe partial class @fs
+public static partial class @fs
 {
     // statx and Darwin stat return a stable device/inode identity for copy checks.
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
@@ -19,7 +19,7 @@ public static unsafe partial class @fs
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int link(string source, string target);
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial long readlink(string path, byte* buffer, nuint length);
+    private static partial long readlink(string path, Span<byte> buffer, nuint length);
     private static void CheckResult(int value, string path)
     { if (value != 0) throw Failure(path, Marshal.GetLastPInvokeError()); }
     public static long[]? statOptional(string path, bool follow, bool required)
@@ -39,7 +39,7 @@ public static unsafe partial class @fs
         for (int length = 256; length <= 1024 * 1024; length *= 2)
         {
             byte[] data = new byte[length]; long count;
-            fixed (byte* p = data) count = readlink(PathArg(path), p, (nuint)data.Length);
+            count = readlink(PathArg(path), data, (nuint)data.Length);
             if (count < 0) throw Failure(path, Marshal.GetLastPInvokeError());
             if (count < length) return System.Text.Encoding.UTF8.GetString(data, 0, (int)count);
         }
@@ -51,14 +51,14 @@ public static unsafe partial class @fs
     { try { using var file = new FileStream(PathArg(path), FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); file.SetLength(length); }
       catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Translate(e, path); } }
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int statfs(string path, ulong* data);
+    private static partial int statfs(string path, Span<ulong> data);
     [LibraryImport("libc", SetLastError = true)]
-    private static partial nint mkdtemp(byte* template);
+    private static partial nint mkdtemp(Span<byte> template);
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int utimensat(int directory, string path, long* times, int flags);
+    private static partial int utimensat(int directory, string path, ReadOnlySpan<long> times, int flags);
     public static long[] fileSystemNumbers(string path)
     {
-        ulong* info = stackalloc ulong[271];
+        Span<ulong> info = stackalloc ulong[271];
         CheckResult(statfs(PathArg(path), info), path);
         var result = new long[7];
         if (OperatingSystem.IsMacOS())
@@ -73,15 +73,12 @@ public static unsafe partial class @fs
     public static string makeTemporary(string prefix)
     {
         byte[] bytes = System.Text.Encoding.UTF8.GetBytes(PathArg(prefix) + "XXXXXX\0");
-        fixed (byte* name = bytes)
-        {
-            if (mkdtemp(name) == 0) throw Failure(prefix, Marshal.GetLastPInvokeError());
-            return System.Text.Encoding.UTF8.GetString(bytes, 0, bytes.Length - 1);
-        }
+        if (mkdtemp(bytes) == 0) throw Failure(prefix, Marshal.GetLastPInvokeError());
+        return System.Text.Encoding.UTF8.GetString(bytes, 0, bytes.Length - 1);
     }
     public static void changeTimes(string path, double atime, double mtime, bool follow)
     {
-        long* values = stackalloc long[4];
+        Span<long> values = stackalloc long[4];
         double now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
         for (int i = 0; i < 2; i++)
         {

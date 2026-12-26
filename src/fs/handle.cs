@@ -12,21 +12,21 @@ public static partial class @fs_handle
     [LibraryImport("libc", EntryPoint = "open", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int OpenFile(string path, int flags);
     [LibraryImport("libc", EntryPoint = "write", SetLastError = true)]
-    private static unsafe partial nint WriteNative(SafeFileHandle handle, byte* data, nuint length);
+    private static partial nint WriteNative(SafeFileHandle handle, ReadOnlySpan<byte> data, nuint length);
     [LibraryImport("libc", EntryPoint = "read", SetLastError = true)]
-    private static unsafe partial nint ReadNative(SafeFileHandle handle, byte* data, nuint length);
+    private static partial nint ReadNative(SafeFileHandle handle, Span<byte> data, nuint length);
     [LibraryImport("libc", EntryPoint = "pread", SetLastError = true)]
-    private static unsafe partial nint ReadAtNative(SafeFileHandle handle, byte* data, nuint length, long position);
+    private static partial nint ReadAtNative(SafeFileHandle handle, Span<byte> data, nuint length, long position);
     [LibraryImport("libc", EntryPoint = "pwrite", SetLastError = true)]
-    private static unsafe partial nint WriteAtNative(SafeFileHandle handle, byte* data, nuint length, long position);
+    private static partial nint WriteAtNative(SafeFileHandle handle, ReadOnlySpan<byte> data, nuint length, long position);
     [LibraryImport("libc", EntryPoint = "ftruncate", SetLastError = true)]
     private static partial int TruncateNative(SafeFileHandle handle, long length);
     [LibraryImport("libc", EntryPoint = "fstat", SetLastError = true)]
-    private static unsafe partial int Fstat(SafeFileHandle handle, ulong* info);
+    private static partial int Fstat(SafeFileHandle handle, Span<ulong> info);
 
-    internal static unsafe (ulong Device, ulong Inode, long[] Stats) Inspect(SafeFileHandle handle, Span<long> times = default)
+    internal static (ulong Device, ulong Inode, long[] Stats) Inspect(SafeFileHandle handle, Span<long> times = default)
     {
-        ulong* data = stackalloc ulong[18];
+        Span<ulong> data = stackalloc ulong[18];
         if (Fstat(handle, data) < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "fstat");
         int start = OperatingSystem.IsMacOS() ? 4 : 9;
         for (int i = 0; i < times.Length; i++) times[i] = unchecked((long)data[start + i]);
@@ -131,7 +131,7 @@ public static partial class @fs_handle
             }
             return s;
         }
-        private static unsafe uint Read(State s, long? position, Span<byte> buffer)
+        private static uint Read(State s, long? position, Span<byte> buffer)
         {
             if (!s.Readable) throw HostError.Failure(9, "read");
             if (position is long regular && s.Regular)
@@ -139,20 +139,17 @@ public static partial class @fs_handle
                 try { return checked((uint)RandomAccess.Read(s.Handle, buffer, regular)); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw fs.Translate(e, "read"); }
             }
-            fixed (byte* data = buffer)
+            nint count;
+            do
             {
-                nint count;
-                do
-                {
-                    count = position is long at ? ReadAtNative(s.Handle, data, (nuint)buffer.Length, at)
-                        : ReadNative(s.Handle, data, (nuint)buffer.Length);
-                }
-                while (count < 0 && Marshal.GetLastPInvokeError() == 4);
-                if (count < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "read");
-                return checked((uint)count);
+                count = position is long at ? ReadAtNative(s.Handle, buffer, (nuint)buffer.Length, at)
+                    : ReadNative(s.Handle, buffer, (nuint)buffer.Length);
             }
+            while (count < 0 && Marshal.GetLastPInvokeError() == 4);
+            if (count < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "read");
+            return checked((uint)count);
         }
-        private static unsafe uint Write(State s, ReadOnlySpan<byte> data, long? position)
+        private static uint Write(State s, ReadOnlySpan<byte> data, long? position)
         {
             if (!s.Writable) throw HostError.Failure(9, "write");
             if (position is long regular && s.Regular && !s.Append)
@@ -160,19 +157,16 @@ public static partial class @fs_handle
                 try { RandomAccess.Write(s.Handle, data, regular); return checked((uint)data.Length); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw fs.Translate(e, "write"); }
             }
-            fixed (byte* ptr = data)
+            nint count;
+            do
             {
-                nint count;
-                do
-                {
-                    count = position is long at
-                        ? WriteAtNative(s.Handle, ptr, (nuint)data.Length, at)
-                        : WriteNative(s.Handle, ptr, (nuint)data.Length);
-                }
-                while (count < 0 && Marshal.GetLastPInvokeError() == 4);
-                if (count < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "write");
-                return checked((uint)count);
+                count = position is long at
+                    ? WriteAtNative(s.Handle, data, (nuint)data.Length, at)
+                    : WriteNative(s.Handle, data, (nuint)data.Length);
             }
+            while (count < 0 && Marshal.GetLastPInvokeError() == 4);
+            if (count < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "write");
+            return checked((uint)count);
         }
         public uint read(long? position, Span<byte> buffer)
         { var s = Acquire(); try { return Read(s, position, buffer); } finally { s.Release(); } }

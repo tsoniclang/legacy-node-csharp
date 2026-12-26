@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using static CryptoEvpNative;
 
-internal static unsafe partial class CryptoEvpNative
+internal static partial class CryptoEvpNative
 {
     [LibraryImport(Library)] internal static partial int EVP_CIPHER_get_key_length(nint cipher);
     [LibraryImport(Library)] internal static partial int EVP_CIPHER_get_block_size(nint cipher);
@@ -27,7 +27,7 @@ public static partial class crypto_state
 
     // Node permits changing padding after update, setting AAD separately and
     // supplying the expected tag at the end. These require a live cipher context.
-    public abstract unsafe class Transform : SafeHandle
+    public abstract class Transform : SafeHandle
     {
         private readonly bool encrypt, authenticated;
         private readonly int blockSize;
@@ -43,7 +43,7 @@ public static partial class crypto_state
             CryptoEvp.Start("createCipheriv");
             this.encrypt = encrypt;
             nint cipher;
-            fixed (byte* label = CryptoEvp.Name(name)) cipher = EVP_CIPHER_fetch(0, label, 0);
+            cipher = EVP_CIPHER_fetch(0, CryptoEvp.Name(name), 0);
             if (cipher == 0) throw CryptoEvp.Error("ERR_CRYPTO_UNKNOWN_CIPHER: " + name);
             try
             {
@@ -57,10 +57,13 @@ public static partial class crypto_state
                 SetHandle(EVP_CIPHER_CTX_new());
                 if (IsInvalid) throw CryptoEvp.Error("EVP_CIPHER_CTX_new");
                 int direction = encrypt ? 1 : 0;
-                CryptoEvp.Check(EVP_CipherInit_ex(handle, cipher, 0, null, null, direction), "EVP_CipherInit_ex");
+                unsafe { CryptoEvp.Check(EVP_CipherInit_ex(handle, cipher, 0, null, null, direction), "EVP_CipherInit_ex"); }
                 if (authenticated) Control(9, iv.Length, 0);
-                fixed (byte* k = key, v = iv)
-                    CryptoEvp.Check(EVP_CipherInit_ex(handle, 0, 0, k, v, direction), "Cipher key and IV");
+                unsafe
+                {
+                    fixed (byte* k = key, v = iv)
+                        CryptoEvp.Check(EVP_CipherInit_ex(handle, 0, 0, k, v, direction), "Cipher key and IV");
+                }
             }
             catch { Dispose(); throw; }
             finally { EVP_CIPHER_free(cipher); }
@@ -81,8 +84,7 @@ public static partial class crypto_state
             if (!authenticated) throw State();
             CryptoEvp.Start();
             int length;
-            fixed (byte* source = bytes)
-                CryptoEvp.Check(EVP_CipherUpdate(Active, null, &length, source, bytes.Length), "Cipher AAD");
+            CryptoEvp.Check(EVP_CipherUpdate(Active, default, out length, bytes, bytes.Length), "Cipher AAD");
             GC.KeepAlive(this);
         }
 
@@ -91,7 +93,7 @@ public static partial class crypto_state
             if (!authenticated || encrypt || tagged) throw State();
             if (bytes.Length != 16) throw new ArgumentException("ERR_CRYPTO_INVALID_AUTH_TAG: Expected a 16 byte tag");
             CryptoEvp.Start();
-            fixed (byte* source = bytes) Control(0x11, bytes.Length, (nint)source);
+            unsafe { fixed (byte* source = bytes) Control(0x11, bytes.Length, (nint)source); }
             tagged = true;
         }
 
@@ -106,9 +108,9 @@ public static partial class crypto_state
             try
             {
                 int written;
-                byte scratch;
-                fixed (byte* src = bytes, dest = output)
-                    CryptoEvp.Check(EVP_CipherUpdate(Active, dest == null ? &scratch : dest, &written, src, bytes.Length), "Cipher update");
+                // Null output means AAD even when the input is empty.
+                Span<byte> destination = output.Length == 0 ? stackalloc byte[1] : output;
+                CryptoEvp.Check(EVP_CipherUpdate(Active, destination, out written, bytes, bytes.Length), "Cipher update");
                 if (written != output.Length) Array.Resize(ref output, written);
                 return output;
             }
@@ -131,8 +133,7 @@ public static partial class crypto_state
                 int length;
                 if (authenticated && !encrypt && !tagged) throw new CryptographicException("Unsupported state or unable to authenticate data");
                 int status;
-                fixed (byte* dest = tail)
-                    status = EVP_CipherFinal_ex(context, dest, &length);
+                status = EVP_CipherFinal_ex(context, tail, out length);
                 if (status <= 0 && authenticated && !encrypt)
                 {
                     ERR_clear_error();
@@ -142,7 +143,7 @@ public static partial class crypto_state
                 if (authenticated && encrypt)
                 {
                     var saved = new byte[16];
-                    fixed (byte* bytes = saved) Control(0x10, saved.Length, (nint)bytes);
+                    unsafe { fixed (byte* bytes = saved) Control(0x10, saved.Length, (nint)bytes); }
                     tag = saved;
                 }
                 return tail[..length].ToArray();

@@ -28,6 +28,7 @@ public static class intl_icu
     }
 }
 
+// ICU exports are resolved by version at runtime. Pin each buffer while its function pointer runs.
 internal static partial class HostIcu
 {
     private sealed record Installation(nint Core, nint International, string Suffix);
