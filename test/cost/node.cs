@@ -2,12 +2,69 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
+using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
 static class NodeHand
 {
+    // Match node:zlib on both supported systems. GZipStream uses a different codec.
+    static unsafe class Gzip
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct Stream
+        {
+            public byte* Input;
+            public uint AvailableIn;
+            public nuint TotalIn;
+            public byte* Output;
+            public uint AvailableOut;
+            public nuint TotalOut;
+            public nint Message, State, Allocate, Free, Opaque;
+            public int DataType;
+            public nuint Adler, Reserved;
+        }
+
+        static readonly nint Library = NativeLibrary.Load(OperatingSystem.IsMacOS() ? "libz.1.dylib" : "libz.so.1");
+        static readonly delegate* unmanaged[Cdecl]<nint> Version =
+            (delegate* unmanaged[Cdecl]<nint>)NativeLibrary.GetExport(Library, "zlibVersion");
+        static readonly delegate* unmanaged[Cdecl]<Stream*, int, int, int, int, int, nint, int, int> Init =
+            (delegate* unmanaged[Cdecl]<Stream*, int, int, int, int, int, nint, int, int>)NativeLibrary.GetExport(Library, "deflateInit2_");
+        static readonly delegate* unmanaged[Cdecl]<Stream*, nuint, nuint> Bound =
+            (delegate* unmanaged[Cdecl]<Stream*, nuint, nuint>)NativeLibrary.GetExport(Library, "deflateBound");
+        static readonly delegate* unmanaged[Cdecl]<Stream*, int, int> Deflate =
+            (delegate* unmanaged[Cdecl]<Stream*, int, int>)NativeLibrary.GetExport(Library, "deflate");
+        static readonly delegate* unmanaged[Cdecl]<Stream*, int> End =
+            (delegate* unmanaged[Cdecl]<Stream*, int>)NativeLibrary.GetExport(Library, "deflateEnd");
+
+        internal static byte[] Encode(byte[] data)
+        {
+            Stream stream = default;
+            if (Init(&stream, 6, 8, 15 + 16, 8, 0, Version(), sizeof(Stream)) != 0)
+                throw new InvalidDataException();
+            try
+            {
+                int size = checked((int)Bound(&stream, (nuint)data.Length));
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
+                try
+                {
+                    fixed (byte* input = data, output = buffer)
+                    {
+                        stream.Input = input;
+                        stream.AvailableIn = (uint)data.Length;
+                        stream.Output = output;
+                        stream.AvailableOut = (uint)size;
+                        if (Deflate(&stream, 4) != 1) throw new InvalidDataException();
+                    }
+                    return buffer.AsSpan(0, (int)stream.TotalOut).ToArray();
+                }
+                finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+            }
+            finally { End(&stream); }
+        }
+    }
+
     static int Events()
     {
         int total = 0;
@@ -93,9 +150,7 @@ static class NodeHand
             case "gzip":
                 for (int i = 0; i < 1000; ++i)
                 {
-                    using var output = new MemoryStream();
-                    using (var encoder = new GZipStream(output, CompressionLevel.Optimal, true)) encoder.Write(data);
-                    byte[] bytes = output.ToArray();
+                    byte[] bytes = Gzip.Encode(data);
                     if (bytes[0] != 31 || bytes[1] != 139) throw new InvalidDataException();
                     total += bytes.Length;
                 }
