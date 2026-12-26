@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Microsoft.Win32.SafeHandles;
-using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -15,8 +14,6 @@ using Stream = stream_native.NativeStream;
 
 public static partial class @worker_threads_native
 {
-    [LibraryImport("libc", SetLastError = true)]
-    private static unsafe partial int poll(DescriptorWait.Interest* fds, nuint count, int timeout);
     public sealed class MessagePortHandle
     {
         internal readonly WorkerEndpoint Wire;
@@ -71,7 +68,7 @@ public static partial class @worker_threads_native
         service.Ports.Add(endpoint, service);
     }
 
-    public static unsafe MessagePortHandle? parentHandle(int fd, long key)
+    public static MessagePortHandle? parentHandle(int fd, long key)
     {
         var owner = Current();
         if (fd < 0)
@@ -93,12 +90,7 @@ public static partial class @worker_threads_native
                     Fd = fd,
                     Events = 1
                 };
-                while (poll(&item, 1, -1) < 0)
-                {
-                    int code = Marshal.GetLastPInvokeError();
-                    if (code != 4)
-                        throw HostError.Failure(code, "poll");
-                }
+                while (!DescriptorWait.Poll(new Span<DescriptorWait.Interest>(ref item), -1)) { }
             }
 
             if (packet.Rights.Count != 0)

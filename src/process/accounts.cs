@@ -1,4 +1,9 @@
 namespace tsonic.node_csharp;
+#if TSONIC_MACOS
+using GroupCount = System.Int32;
+#else
+using GroupCount = System.UIntPtr;
+#endif
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -12,7 +17,7 @@ public static partial class @process
     [LibraryImport("libc")]
     private static unsafe partial int getpwuid_r(uint id, void* record, byte* buffer, nuint size, nint* found);
     [LibraryImport("libc", SetLastError = true)] private static unsafe partial int getgroups(int count, uint* groups);
-    [LibraryImport("libc", SetLastError = true)] private static unsafe partial int setgroups(nuint count, uint* groups);
+    [LibraryImport("libc", SetLastError = true)] private static unsafe partial int setgroups(GroupCount count, uint* groups);
     [LibraryImport("libc", SetLastError = true)] private static partial int setuid(uint id);
     [LibraryImport("libc", SetLastError = true)] private static partial int seteuid(uint id);
     [LibraryImport("libc", SetLastError = true)] private static partial int setgid(uint id);
@@ -70,7 +75,7 @@ public static partial class @process
     public static unsafe void setSupplementary(uint[] groups)
     {
         fixed (uint* ptr = groups)
-            if (setgroups((nuint)groups.Length, ptr) != 0)
+            if (setgroups((GroupCount)groups.Length, ptr) != 0)
                 throw HostError.Failure(Marshal.GetLastPInvokeError(), "process");
     }
     public static void initializeGroups(string user, uint group)

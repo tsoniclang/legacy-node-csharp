@@ -40,7 +40,7 @@ Start one poll thread and one interrupt pipe on the first descriptor wait of eac
 
 ## Process and operating system
 
-Use one account lookup for process and OS. Read Linux CPU affinity for available parallelism. On Darwin use Mach thread and VM counters and release the returned ports and processor information. Process uptime advances from a single sample of the process start time on a nanosecond monotonic clock. Only the main thread sets the host exit code. The two heap figures describe the managed heap because the .NET allocator owns Tsonic objects. An immutable page carries CPU and network arrays across the provider boundary without resizing borrowed lists.
+Use one account lookup for process and OS. Read Linux CPU affinity for available parallelism. On Darwin use Mach thread and VM counters and release the returned ports and processor information. Darwin system uptime subtracts the boot time in whole seconds from wall seconds, as in Node. Linux uses CLOCK_BOOTTIME. Process uptime advances from a single sample of the process start time on a nanosecond monotonic clock. Only the main thread sets the host exit code. The two heap figures describe the managed heap because the .NET allocator owns Tsonic objects. An immutable page carries CPU and network arrays across the provider boundary without resizing borrowed lists.
 
 ## Network modules
 

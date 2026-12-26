@@ -60,7 +60,14 @@ public static unsafe partial class @os
     public static double systemUptime()
     {
         long* time = stackalloc long[2];
-        if (clock_gettime(OperatingSystem.IsMacOS() ? 4 : 7, time) != 0) return 0;
+        if (OperatingSystem.IsMacOS())
+        {
+            // Node uses whole seconds from the wall clock and the boot timeval.
+            nuint length = 2 * sizeof(long);
+            if (sysctlbyname("kern.boottime", time, &length, 0, 0) != 0 || length < sizeof(long)) return 0;
+            return DateTimeOffset.UtcNow.ToUnixTimeSeconds() - time[0];
+        }
+        if (clock_gettime(7, time) != 0) return 0;
         return time[0] + time[1] / 1_000_000_000.0;
     }
     // Linux x64 struct sysinfo stores totalram and freeram as unsigned longs.

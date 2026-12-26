@@ -1,4 +1,9 @@
 namespace tsonic.node_csharp;
+#if TSONIC_MACOS
+using PollCount = System.UInt32;
+#else
+using PollCount = System.UIntPtr;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -23,13 +28,13 @@ internal sealed partial class DescriptorWait
         internal short Events, Returned;
     }
     [LibraryImport("libc", SetLastError = true)]
-    private static unsafe partial int poll(Interest* fds, nuint count, int timeout);
+    private static unsafe partial int poll(Interest* fds, PollCount count, int timeout);
 
-    private static unsafe bool Poll(Span<Interest> entries, int timeout)
+    internal static unsafe bool Poll(Span<Interest> entries, int timeout)
     {
         fixed (Interest* items = entries)
         {
-            if (poll(items, (nuint)entries.Length, timeout) >= 0) return true;
+            if (poll(items, (PollCount)entries.Length, timeout) >= 0) return true;
             int error = Marshal.GetLastPInvokeError();
             if (error == 4) return false;
             throw HostError.Failure(error, "poll");

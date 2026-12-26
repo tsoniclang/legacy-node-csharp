@@ -23,8 +23,6 @@ public static partial class @child_process_system
     private static unsafe partial nint read(int fd, byte* data, nuint size);
     [LibraryImport("libc", SetLastError = true)]
     private static unsafe partial nint write(int fd, byte* data, nuint size);
-    [LibraryImport("libc", SetLastError = true)]
-    private static unsafe partial int poll(DescriptorWait.Interest* fds, nuint count, int timeout);
     public sealed class NativePlan
     {
         internal readonly string File;
@@ -339,7 +337,7 @@ public static partial class @child_process_system
         return bytes;
     }
 
-    private static unsafe void Prepare(NativeChild c, DescriptorWait.Interest* fds, bool done)
+    private static void Prepare(NativeChild c, Span<DescriptorWait.Interest> fds, bool done)
     {
         var stdin = c.Pipes[0];
         if (stdin is not null && done)
@@ -374,13 +372,13 @@ public static partial class @child_process_system
         }
     }
 
-    public static unsafe void collectSync(NativeChild c, ReadOnlySpan<byte> input, uint timeout)
+    public static void collectSync(NativeChild c, ReadOnlySpan<byte> input, uint timeout)
     {
         if (c.Pid < 0)
             return;
         long deadline = timeout == 0 ? 0 : Environment.TickCount64 + timeout;
         int offset = 0;
-        DescriptorWait.Interest* fds = stackalloc DescriptorWait.Interest[4];
+        Span<DescriptorWait.Interest> fds = stackalloc DescriptorWait.Interest[4];
         try
         {
             while (c.Monitor is not null || c.Pipes[1] is not null || c.Pipes[2] is not null)
@@ -394,13 +392,7 @@ public static partial class @child_process_system
                     continue;
                 }
 
-                if (poll(fds, 4, delay) < 0)
-                {
-                    int error = Marshal.GetLastPInvokeError();
-                    if (error == 4)
-                        continue;
-                    throw HostError.Failure(error, "poll");
-                }
+                if (!DescriptorWait.Poll(fds, delay)) continue;
 
                 if (fds[0].Fd >= 0 && fds[0].Returned != 0)
                     WriteInput(c, fds[0].Fd, input, ref offset);
