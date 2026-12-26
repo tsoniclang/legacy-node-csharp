@@ -146,3 +146,15 @@ covers files, processes and timers. The network group covers addresses and
 connections. The codecs group covers buffers, crypto and compression. Terminal
 probes stay together. Only the source root groups public modules by their
 import names. The 20-unit limit applies within each module and test folder.
+
+`npm run check:structure` uses the folder and method checks pinned from
+globals-csharp. The C# check uses the installed SDK parser for Linux and
+macOS declarations. Shared Tsonic signatures stay at their original pins.
+
+The sixteen native signatures above five inputs are fixed by their ABI.
+Six are shared with globals-csharp, namely `EVP_DigestSignInit_ex`,
+`EVP_DigestVerifyInit_ex`, `EVP_CipherInit_ex`, `getnameinfo` and both
+`deflateInit2_` imports. The other ten are `posix_spawn`, `kevent`,
+the OpenSSL imports `Scrypt` and `Pbkdf`, c-ares `Query`, the nghttp2
+imports `submit_headers` and `submit_goaway`, and the corresponding frame
+callbacks `Field`, `Data` and `Read`.

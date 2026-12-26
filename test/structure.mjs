@@ -4,9 +4,11 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
-const namespaceLine = "namespace tsonic.node_csharp;\n";
 const bytes = file => readFileSync(new URL(file, root));
 const manifest = JSON.parse(bytes("tsonic.json"));
+assert(["js:", "node:"].includes(manifest.name));
+const provider = manifest.name === "js:" ? "globals" : "node";
+const namespaceLine = "namespace tsonic." + provider + "_csharp;\n";
 const pinned = JSON.parse(bytes("form.json"));
 const files = readdirSync(new URL("src/", root), { recursive: true, withFileTypes: true })
     .filter(f => f.isFile()).map(f => f.parentPath.slice(fileURLToPath(root).length).replace(/\/$/, "") + "/" + f.name);
@@ -18,7 +20,7 @@ for (const [repo, {commit, files: paths}] of Object.entries(pinned)) {
     for (const file of paths) {
         const source = git("show", commit + ":" + file);
         const local = bytes(file);
-        if (repo === "globals-csharp" && file.endsWith(".cs")) {
+        if (repo === "globals-csharp" && file.startsWith("src/") && file.endsWith(".cs")) {
             const header = "namespace tsonic.globals_csharp;\n";
             assert(source.toString().startsWith(header), file);
             assert(local.subarray(namespaceLine.length).equals(source.subarray(header.length)), file);
@@ -42,3 +44,19 @@ for (const path of files) {
     const stem = path.slice(0, -11);
     for (const ext of [".ts", ".cs"]) assert(existsSync(new URL(stem + ext, root)), path);
 }
+
+// A .ts file, its .cs and .rules.json companions and its subfolder form one unit.
+function checkFolder(path) {
+    const units = new Set();
+    for (const entry of readdirSync(new URL(path + "/", root), { withFileTypes: true })) {
+        if (entry.isDirectory()) checkFolder(path + "/" + entry.name);
+        units.add(entry.name.replace(/\.(?:rules\.json|ts|cs)$/, ""));
+    }
+    if (path === "src") {
+        for (const name of units) {
+            if (files.includes("src/" + name + ".ts") && !manifest.internal.includes(name)) units.delete(name);
+        }
+    }
+    assert(units.size <= 20, path + " has " + units.size + " units");
+}
+for (const path of ["src", "test/native", "test/cost"]) checkFolder(path);

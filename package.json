@@ -14,7 +14,7 @@
     "runtimes"
   ],
   "scripts": {
-    "check:structure": "node test/structure.mjs",
+    "check:structure": "node test/structure.mjs && dotnet run --project test/limits",
     "prepack": "node test/package.mjs",
     "build:native": "node native/build.mjs"
   }
