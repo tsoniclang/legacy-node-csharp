@@ -154,8 +154,9 @@ internal static partial class CryptoEvp
             }
         }
 
+        // EVP_PKEY_generate reads the initial null to select allocation.
         nint key = 0;
-        Check(EVP_PKEY_generate(ctx, out key), "EVP_PKEY_generate");
+        Check(EVP_PKEY_generate(ctx, ref key), "EVP_PKEY_generate");
         return new(key);
     }
 

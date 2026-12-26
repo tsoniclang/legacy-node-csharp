@@ -16,7 +16,7 @@ internal static partial class CryptoEvpNative
     [LibraryImport(Library)] internal static partial nint EVP_PKEY_CTX_new_from_name(nint lib, ReadOnlySpan<byte> name, nint prop);
     [LibraryImport(Library)] internal static partial nint EVP_PKEY_CTX_new(nint key, nint engine);
     [LibraryImport(Library)] internal static partial int EVP_PKEY_keygen_init(nint ctx);
-    [LibraryImport(Library)] internal static partial int EVP_PKEY_generate(nint ctx, out nint key);
+    [LibraryImport(Library)] internal static partial int EVP_PKEY_generate(nint ctx, ref nint key);
     [LibraryImport(Library)] internal static partial int EVP_PKEY_CTX_set_rsa_keygen_bits(nint ctx, int bits);
     [LibraryImport(Library)] internal static partial int EVP_PKEY_CTX_set1_rsa_keygen_pubexp(nint ctx, nint exponent);
     [LibraryImport(Library)] internal static partial nint BN_bin2bn(ReadOnlySpan<byte> bytes, int length, nint ret);
