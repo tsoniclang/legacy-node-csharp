@@ -132,3 +132,11 @@ Each worker runs the program as a separate process, using the child provider and
 Use the common five-byte header and SCM_RIGHTS layout of Mojo and Rust. A transferred port carries undelivered reader bytes, unsent writer bytes and their descriptor positions before the message payload. A table entry of 0xFFFFFFFF belongs to the reader. Other entries are nondecreasing offsets in the writer bytes. Validate the counts and offsets and at most 253 descriptors before changing ownership. After acceptance stop the original endpoint immediately. The receiving task resumes inherited writes ahead of new messages. A listener keeps its current payload until dispatch ends. Copy byte slices at the send boundary and give each listener its own array.
 
 On macOS, keep the sent descriptors until a receipt pipe reports EOF. The receiver closes its copy of the pipe writer when it takes the descriptors. This prevents Darwin from reclaiming a socket whose only remaining references are in flight. A program that depends on delivery must wait for a reply before exiting.
+
+## Native release checks
+
+Pin the release manifest and the prepack check from globals-csharp. The
+native builder stages c-ares and nghttp2 here and macOS libcrypto with
+globals-csharp. Check the source stamp, version, binary digest, target
+architecture and license digest for every required library on both hosts.
+The Linux build also checks the glibc symbol versions.

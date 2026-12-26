@@ -259,8 +259,9 @@
         ]
     },
     "globals-csharp": {
-        "commit": "d0a6c09de45a8e861c7908a68c2093b840e358c4",
+        "commit": "6b6d4d9ca940bfe1a7c62341cc75fe89f296230f",
         "files": [
+            "native/releases.json",
             "src/crypto/evp.cs",
             "src/crypto/evp_native.cs",
             "src/events/wake.cs",
@@ -283,7 +284,8 @@
             "src/text/base64.cs",
             "src/text/join.cs",
             "src/timers/handles.cs",
-            "src/url/host.cs"
+            "src/url/host.cs",
+            "test/package.mjs"
         ]
     }
 }
