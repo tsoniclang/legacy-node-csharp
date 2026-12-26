@@ -1,31 +1,49 @@
 namespace tsonic.node_csharp;
 using System;
-using System.Collections.Generic;
 
 public static class url_params
 {
     public sealed class URLSearchParamsHandle
     {
-        private List<string> entries;
+        private string[] entries;
+        private int used;
         private bool dirty;
-        public URLSearchParamsHandle(string[] entries) { this.entries = new(entries); }
-        public uint count() => checked((uint)(entries.Count / 2));
-        public string name(uint index) => entries[checked((int)index * 2)];
-        public string value(uint index) => entries[checked((int)index * 2 + 1)];
-        public void append(string name, string value) { entries.Add(name); entries.Add(value); dirty = true; }
-        public void replace(string[] items, bool changed) { entries = new(items); dirty = changed; }
+        public URLSearchParamsHandle(string[] entries) { this.entries = entries; used = entries.Length; }
+        public uint count() => (uint)(used / 2);
+        public string name(uint index) => entries.AsSpan(0, used)[checked((int)index * 2)];
+        public string value(uint index) => entries.AsSpan(0, used)[checked((int)index * 2 + 1)];
+        public void append(string name, string value)
+        {
+            if (entries.Length - used < 2)
+            {
+                int capacity = (int)Math.Min(Array.MaxLength, Math.Max(4L, 2L * entries.Length));
+                if (capacity - used < 2) throw new OutOfMemoryException();
+                Array.Resize(ref entries, capacity);
+            }
+            entries[used++] = name;
+            entries[used++] = value;
+            dirty = true;
+        }
+        public void replace(string[] items, bool changed)
+        {
+            entries = items;
+            used = items.Length;
+            dirty = changed;
+        }
         public bool changed() => dirty;
     }
-    public sealed class Authority
+    public sealed class Authority : IDisposable
     {
+        public void Dispose() { }
         internal readonly string Scheme, Username, Password;
         internal readonly string? Host;
         internal readonly int? Port;
         public Authority(string scheme, string username, string password, string? host, int? port)
         { Scheme = scheme; Username = username; Password = password; Host = host; Port = port; }
     }
-    public sealed class Location
+    public sealed class Location : IDisposable
     {
+        public void Dispose() { }
         internal readonly string Path;
         internal readonly bool Opaque;
         internal readonly string? Query, Fragment;
@@ -53,11 +71,16 @@ public static class url_params
         public URLSearchParamsHandle attach(string[] entries) => handle = new(entries);
         public void replace(Authority authority, Location location)
         {
-            origin = authority; pathname = location.Path; isOpaque = location.Opaque;
+            using var consumed = location;
+            setAuthority(authority); pathname = location.Path; isOpaque = location.Opaque;
             search = location.Query; hash = location.Fragment;
             handle?.replace(location.Entries, false);
         }
-        public void setAuthority(Authority authority) => origin = authority;
+        public void setAuthority(Authority authority)
+        {
+            origin.Dispose();
+            origin = authority;
+        }
         public void setPath(string path) => pathname = path;
         public void setQuery(string? query, string[] entries) { search = query; handle?.replace(entries, false); }
         public void setFragment(string? fragment) => hash = fragment;

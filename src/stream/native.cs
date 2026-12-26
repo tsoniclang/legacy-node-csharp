@@ -177,9 +177,8 @@ public static partial class stream_native
         int offset = 0;
         while (offset < data.Length)
         {
-            byte[] part = offset == 0 ? data : data.AsSpan(offset).ToArray();
             long? position = port.State.Positioned && port.State.Position is long pos ? checked(pos + offset) : null;
-            uint written = await file.writeAsync(part, position);
+            uint written = await file.WriteMemory(data.AsMemory(offset), position);
             if (written == 0) throw new IOException("write returned zero");
             offset += checked((int)written);
         }

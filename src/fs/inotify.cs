@@ -46,8 +46,7 @@ public static partial class @fs_inotify
     }
     public static NativeWatch watchOpen(string path, string basename, bool recursive)
     {
-        if (string.IsNullOrEmpty(path)) throw HostError.Failure(2, path);
-        string full = Path.GetFullPath(path);
+        string full = Path.GetFullPath(fs.PathArg(path));
         bool folder = (@fs.statNumbers(full, true)[0] & 0xf000) == 0x4000;
         var watch = new NativeWatch();
         try

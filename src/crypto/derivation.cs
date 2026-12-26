@@ -12,8 +12,9 @@ internal static unsafe partial class CryptoEvpNative
 }
 public static partial class crypto_native
 {
-    public sealed class Cost
+    public sealed class Cost : IDisposable
     {
+        public void Dispose() { }
         internal readonly ulong N, R, P, Maximum;
         public Cost(uint? n, uint? r, uint? p, uint? maximum)
         { N = n ?? 16384; R = r ?? 8; P = p ?? 1; Maximum = maximum ?? 33554432; }
@@ -59,6 +60,7 @@ public static partial class crypto_native
     }
     public static unsafe byte[] scryptBytes(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, uint keylen, Cost cost)
     {
+        using var consumed = cost;
         if (keylen > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(keylen));
         byte[] output = new byte[(int)keylen];
         CryptoEvp.Start("scrypt");

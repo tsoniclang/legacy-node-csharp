@@ -14,10 +14,20 @@ public static class @string_decoder
         public string read(ReadOnlySpan<byte> input, bool final)
         {
             if (pending.Length == 0) return Consume(input, final);
-            byte[] joined = new byte[checked(pending.Length + input.Length)];
-            pending.CopyTo(joined, 0);
-            input.CopyTo(joined.AsSpan(pending.Length));
-            return Consume(joined, final);
+            // Six bytes can finish any pending UTF-8, UTF-16 or base64 group
+            // and leave at most three new bytes for the next span.
+            Span<byte> prefix = stackalloc byte[6];
+            int carry = pending.Length;
+            pending.CopyTo(prefix);
+            if (input.Length <= prefix.Length - carry)
+            {
+                input.CopyTo(prefix[carry..]);
+                return Consume(prefix[..(carry + input.Length)], final);
+            }
+            input[..(prefix.Length - carry)].CopyTo(prefix[carry..]);
+            int end = Complete(prefix);
+            string first = Decode(prefix[..end]);
+            return first + Consume(input[(end - carry)..], final);
         }
 
         private string Consume(ReadOnlySpan<byte> bytes, bool final)

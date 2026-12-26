@@ -5,8 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Globalization;
 using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
@@ -65,15 +63,39 @@ public static unsafe partial class @os
         if (clock_gettime(OperatingSystem.IsMacOS() ? 4 : 7, time) != 0) return 0;
         return time[0] + time[1] / 1_000_000_000.0;
     }
-    private static long MemInfo(string key)
+    // Linux x64 struct sysinfo stores totalram and freeram as unsigned longs.
+    [StructLayout(LayoutKind.Explicit, Size = 112)]
+    private struct SystemInfo
     {
-        foreach (string line in File.ReadLines("/proc/meminfo"))
-            if (line.StartsWith(key + ":", StringComparison.Ordinal))
-                return long.Parse(line[(key.Length + 1)..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0], CultureInfo.InvariantCulture) * 1024;
-        throw new IOException("Missing " + key + " in /proc/meminfo");
+        [FieldOffset(32)] internal ulong Total;
+        [FieldOffset(40)] internal ulong Free;
+        [FieldOffset(104)] internal uint Unit;
     }
-    public static long totalMemory() => OperatingSystem.IsLinux() ? MemInfo("MemTotal") : MacMemory(false);
-    public static long freeMemory() => OperatingSystem.IsLinux() ? MemInfo("MemFree") : MacMemory(true);
+    [LibraryImport("libc", SetLastError = true)] private static partial int sysinfo(out SystemInfo data);
+    private static long LinuxMemory(bool free)
+    {
+        if (sysinfo(out var info) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "sysinfo");
+        return checked((long)((free ? info.Free : info.Total) * info.Unit));
+    }
+    public static long totalMemory() => OperatingSystem.IsLinux() ? LinuxMemory(false) : MacMemory(false);
+    public static long freeMemory()
+    {
+        if (!OperatingSystem.IsLinux()) return MacMemory(true);
+        try
+        {
+            foreach (string line in File.ReadLines("/proc/meminfo"))
+            {
+                if (!line.StartsWith("MemAvailable:", StringComparison.Ordinal)) continue;
+                var value = line.AsSpan(13).Trim();
+                if (!value.EndsWith("kB") || !long.TryParse(value[..^2].TrimEnd(), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out long kb)) throw HostError.Failure(5, "/proc/meminfo");
+                return checked(kb * 1024);
+            }
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+        return LinuxMemory(true);
+    }
+
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int sysctlbyname(string name, void* value, nuint* length, nint next, nuint size);
     [LibraryImport("libc")] private static partial uint mach_host_self();
@@ -93,46 +115,97 @@ public static unsafe partial class @os
         if (status != 0 || count < 4) throw new IOException("host_statistics64 failed");
         return checked(((long)data[0] + data[2]) * getpagesize());
     }
-    public sealed class NetworkRow
+    public sealed class NetworkRow : IDisposable
     {
+        public void Dispose() { }
         internal uint Owner; internal string Address = "", Mask = "", Mac = ""; internal int Family; internal bool Loopback; internal uint? Scope;
         public uint owner() => Owner; public string address() => Address; public string netmask() => Mask;
         public int family() => Family; public string mac() => Mac; public bool @internal() => Loopback; public uint? scope() => Scope;
     }
-    public sealed class Interfaces(string[] labels, NetworkRow[] entries)
+    public sealed class Interfaces(string[] labels, NetworkRow[] entries) : IDisposable
     {
+        public void Dispose() { }
         public string[] names() => labels;
         public NetworkRow[] rows() => entries;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Interface
+    {
+        internal Interface* Next;
+        internal nint Name;
+        internal uint Flags;
+        internal byte* Address;
+        internal byte* Mask;
+    }
+
+    [LibraryImport("libc", SetLastError = true)] private static partial int getifaddrs(out Interface* list);
+    [LibraryImport("libc")] private static partial void freeifaddrs(Interface* list);
+
+    private static string Hardware(byte* link, bool mac)
+    {
+        // sockaddr_dl has an inline interface name before the link address.
+        int at = mac ? 8 + link[5] : 12;
+        if (link[mac ? 6 : 11] != 6 || mac && at + 6 > link[0]) return "00:00:00:00:00:00";
+        return string.Create(17, (nint)(link + at), static (output, start) =>
+        {
+            const string hex = "0123456789abcdef";
+            for (int i = 0; i < 6; i++)
+            {
+                byte b = ((byte*)start)[i];
+                if (i != 0) output[3 * i - 1] = ':';
+                output[3 * i] = hex[b >> 4];
+                output[3 * i + 1] = hex[b & 15];
+            }
+        });
+    }
+
+    private static string Ip(byte* address, int size, bool mac)
+    {
+        int start = size == 4 ? 4 : 8;
+        if (!mac || address[0] >= start + size) return new IPAddress(new ReadOnlySpan<byte>(address + start, size)).ToString();
+        // Darwin omits trailing zero bytes of some netmasks.
+        Span<byte> bytes = stackalloc byte[size];
+        bytes.Clear();
+        if (address[0] > start) new ReadOnlySpan<byte>(address + start, address[0] - start).CopyTo(bytes);
+        return new IPAddress(bytes).ToString();
+    }
+
     public static Interfaces networkSnapshot()
     {
-        var names = new List<string>(); var result = new List<NetworkRow>();
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        // OperationalStatus alone cannot tell us whether both IFF_UP and IFF_RUNNING are set.
+        var macs = new Dictionary<string, string>();
+        var names = new List<string>();
+        var rows = new List<NetworkRow>();
+        bool mac = OperatingSystem.IsMacOS();
+        if (getifaddrs(out var list) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "getifaddrs");
+        try
         {
-            string mac = string.Join(":", nic.GetPhysicalAddress().GetAddressBytes().Select(b => b.ToString("x2", CultureInfo.InvariantCulture)));
-            if (mac.Length == 0) mac = "00:00:00:00:00:00";
-            foreach (var address in nic.GetIPProperties().UnicastAddresses)
+            for (var item = list; item != null; item = item->Next)
             {
-                int size = address.Address.AddressFamily == AddressFamily.InterNetwork ? 4 : address.Address.AddressFamily == AddressFamily.InterNetworkV6 ? 16 : 0;
-                if (size == 0) continue;
-                int index = names.IndexOf(nic.Name); if (index < 0) { index = names.Count; names.Add(nic.Name); }
-                byte[] mask = new byte[size];
-                for (int i = 0; i < mask.Length; i++)
-                {
-                    int bits = Math.Clamp(address.PrefixLength - i * 8, 0, 8);
-                    mask[i] = (byte)(0xff << (8 - bits));
-                }
-                result.Add(new NetworkRow { Owner = (uint)index, Address = address.Address.ToString().Split('%')[0], Mask = new IPAddress(mask).ToString(), Family = size == 4 ? 4 : 6,
-                    Mac = mac, Loopback = nic.NetworkInterfaceType == NetworkInterfaceType.Loopback, Scope = size == 16 ? checked((uint)address.Address.ScopeId) : null });
+                byte* addr = item->Address;
+                if (addr == null || (item->Flags & 0x41) != 0x41) continue;
+                string name = Marshal.PtrToStringUTF8(item->Name) ?? throw HostError.Failure(5, "getifaddrs");
+                int family = mac ? addr[1] : *(ushort*)addr;
+                if (family == (mac ? 18 : 17)) macs[name] = Hardware(addr, mac);
+                int size = family == 2 ? 4 : family == (mac ? 30 : 10) ? 16 : 0;
+                if (size == 0 || item->Mask == null) continue;
+                int index = names.IndexOf(name);
+                if (index < 0) { index = names.Count; names.Add(name); }
+                rows.Add(new NetworkRow { Owner = (uint)index, Address = Ip(addr, size, mac),
+                    Mask = Ip(item->Mask, size, mac), Family = size == 4 ? 4 : 6,
+                    Loopback = (item->Flags & 8) != 0, Scope = size == 16 ? *(uint*)(addr + 24) : null });
             }
         }
-        return new(names.ToArray(), result.ToArray());
+        finally { freeifaddrs(list); }
+        foreach (var row in rows) row.Mac = macs.GetValueOrDefault(names[(int)row.Owner], "00:00:00:00:00:00");
+        return new(names.ToArray(), rows.ToArray());
     }
     public static string accountFolder() => accountDetails().home();
     public static Account accountDetails() => process.Account(process.userNumber(true));
-    public sealed class Account(string name, uint user, uint group, string loginShell, string folder)
+    public sealed class Account(string name, uint user, uint group, string loginShell, string folder) : IDisposable
     {
+        public void Dispose() { }
         public string username() => name;
         public long uid() => user;
         public long gid() => group;
@@ -140,8 +213,9 @@ public static unsafe partial class @os
         public string home() => folder;
     }
 
-    public sealed class CpuPage(string[] names, uint[] rates, double[] samples)
+    public sealed class CpuPage(string[] names, uint[] rates, double[] samples) : IDisposable
     {
+        public void Dispose() { }
         public string[] models() => names;
         public uint[] speeds() => rates;
         public double[] times() => samples;

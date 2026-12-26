@@ -4,8 +4,9 @@ using System.Collections.Generic;
 
 public static class @system_host
 {
-    public sealed class Rows
+    public sealed class Rows : IDisposable
     {
+        public void Dispose() { }
         internal readonly (string Name, int Code)[] Values;
         internal Rows((string, int)[] values) { Values = values; }
         public uint count() => (uint)Values.Length;

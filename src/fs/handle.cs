@@ -67,7 +67,7 @@ public static partial class @fs_handle
         private FileHandleHandle(FileStream stream, bool append, bool readable, bool writable) { state = new State(stream, append, readable, writable); }
         public static FileHandleHandle open(string path, string flags, bool hasMode, uint mode)
         {
-            if (path.Contains('\0')) throw new ArgumentException("Invalid path");
+            fs.PathArg(path);
             bool read = flags.Contains('+') || flags.StartsWith('r') || flags.StartsWith("sr", StringComparison.Ordinal);
             bool write = flags.Contains('+') || flags.Contains('a') || flags.Contains('w');
             bool valid = flags is "r" or "r+" or "rs" or "sr" or "rs+" or "sr+" or
@@ -165,7 +165,7 @@ public static partial class @fs_handle
                 nint count;
                 do
                 {
-                    count = position is long at && !(OperatingSystem.IsMacOS() && s.Append)
+                    count = position is long at
                         ? WriteAtNative(s.Handle, ptr, (nuint)data.Length, at)
                         : WriteNative(s.Handle, ptr, (nuint)data.Length);
                 }
@@ -195,7 +195,8 @@ public static partial class @fs_handle
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw fs.Translate(e, "read"); }
             finally { s.Release(); }
         }
-        public async Task<uint> writeAsync(byte[] data, long? position)
+        public Task<uint> writeAsync(byte[] data, long? position) => WriteMemory(data, position);
+        internal async Task<uint> WriteMemory(ReadOnlyMemory<byte> data, long? position)
         {
             var s = Acquire();
             try
@@ -206,7 +207,7 @@ public static partial class @fs_handle
                     await RandomAccess.WriteAsync(s.Handle, data, at).ConfigureAwait(false);
                     return checked((uint)data.Length);
                 }
-                return await Task.Run(() => Write(s, data, position)).ConfigureAwait(false);
+                return await Task.Run(() => Write(s, data.Span, position)).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw fs.Translate(e, "write"); }
             finally { s.Release(); }

@@ -27,10 +27,14 @@ internal static class Datagram
                 await socketReadable(target).WaitAsync(TimeSpan.FromSeconds(2));
                 if (packetData(socketReceive(target)!) is not [7]) throw new Exception("connected");
                 socketDisconnect(source);
+                if (OperatingSystem.IsLinux() && addressPort(socketName(source, false)) != 0)
+                    throw new Exception("stale local port after disconnect");
                 socketSend(source, [2], destination);
                 await socketReadable(target).WaitAsync(TimeSpan.FromSeconds(2));
                 var packet = socketReceive(target)!;
                 if (addressPort(packetAddress(packet)) == 0) throw new Exception("missing sender port");
+                if (addressPort(socketName(source, false)) != addressPort(packetAddress(packet)))
+                    throw new Exception("local port differs from sender port");
                 socketSend(target, [3], packetAddress(packet));
                 await waiting.WaitAsync(TimeSpan.FromSeconds(2));
                 if (packetData(socketReceive(source)!) is not [3]) throw new Exception("reply");

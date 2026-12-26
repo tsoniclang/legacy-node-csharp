@@ -5,8 +5,9 @@ using System.Threading.Tasks;
 
 public static class zlib_native
 {
-    public sealed class Options
+    public sealed class Options : IDisposable
     {
+        public void Dispose() { }
         internal readonly string Method;
         internal readonly int Chunk;
         internal readonly long Maximum;
@@ -85,10 +86,10 @@ public static class zlib_native
             output.Write(block);
             state.Advance(null, true);
         }
-        return output.ToArray();
+        return output.Length == output.Capacity ? output.GetBuffer() : output.ToArray();
     }
     public static Task<byte[]> task(Options options, byte[] data, bool supplied, byte[] dictionary) =>
-        Task.Run(() => Whole(options, data, supplied, dictionary));
+        Task.Run(() => { using (options) return Whole(options, data, supplied, dictionary); });
     public static async Task<NativeCodec> step(NativeCodec state, byte[]? data, bool final)
     {
         try { await Task.Run(() => state.Advance(data, final)); return state; }

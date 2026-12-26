@@ -25,7 +25,7 @@ public static unsafe partial class @fs
     public static long[]? statOptional(string path, bool follow, bool required)
     {
         try { return statNumbers(path, follow); }
-        catch (IOException e) when (!required && (e.HResult == 2 || e.HResult == 20)) { return null; }
+        catch (IOException e) when (!required && (e.HResult == 2 || follow && e.HResult == 20)) { return null; }
     }
     public static void removeFile(string path)
     { if (unlink(PathArg(path)) != 0) throw Failure(path, Marshal.GetLastPInvokeError()); }

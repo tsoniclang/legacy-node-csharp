@@ -24,8 +24,12 @@ public static unsafe partial class @fs
     [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int unlink(string path);
 
-    private static string PathArg(string path) => !path.Contains('\0') ? path :
-        throw new ArgumentException("A path cannot contain a null character");
+    internal static string PathArg(string path)
+    {
+        if (path.Contains('\0')) throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in path");
+        if (path.Length == 0) throw Failure(path, Missing);
+        return path;
+    }
 
     private static IOException Failure(string path, int error) =>
         HostError.Failure(error, path);
@@ -117,6 +121,13 @@ public static unsafe partial class @fs
             IOException e when (e.HResult & 0xffff) == 2 => 2,
             _ => 5
         };
+        // Managed file opening folds a non-directory component into DirectoryNotFound.
+        if (code == Missing)
+        {
+            try { statNumbers(path, true); }
+            catch (IOException e) when (e.HResult == 20) { return e; }
+            catch (IOException) { }
+        }
         if (error is UnauthorizedAccessException && code == 13)
         {
             try { if ((statNumbers(path, true)[0] & 0xf000) == 0x4000) code = 21; }

@@ -61,6 +61,9 @@ public static class ChildProbe
             var plan = P.prepare("/bin/echo", [], regular);
             var child = P.startChild(plan, "/bin", 100, 15);
             if (P.problem(child) != "ENOTDIR") throw new Exception("cwd was a file");
+            var search = P.prepare("missing-csharp-child", [], "/");
+            var absent = P.startChild(search, regular + ":/bin", 100, 15);
+            if (P.problem(absent) != "ENOENT") throw new Exception("non-directory in PATH");
             try { process.changeDirectory(regular); throw new Exception("chdir"); }
             catch (System.IO.IOException error) when (error.Message.StartsWith("ENOTDIR:", StringComparison.Ordinal)) { }
             try { P.prepare("echo", ["a\0b"], null); throw new Exception("NUL"); }

@@ -30,7 +30,7 @@ One FileStream owns each open file. Positioned I/O uses RandomAccess. Close reje
 
 A stream adoption owns its file only when requested. Standard descriptors stay open. Reads honor inclusive ranges. Cancellation at loop shutdown releases an opened descriptor even when the program has yet to adopt it.
 
-Use File.Copy after checking device and inode. copyFile succeeds on an alias of the source. cp rejects the same entry. Use utimensat with the original times for preserveTimestamps and the current time otherwise. Append handles use write with O_APPEND, including when supplied with a position. Directory pages and simple lists share one sort over the original UTF-8 names.
+Use File.Copy after checking device and inode. copyFile succeeds on an alias of the source. cp rejects the same entry. Use utimensat with the original times for preserveTimestamps and the current time otherwise. Without a position, write appends on both hosts. With a position, pwrite leaves the cursor unchanged. Linux appends because O_APPEND wins, while macOS writes at the supplied position. Directory pages and simple lists share one sort over the original UTF-8 names.
 
 ## Event delivery
 
@@ -113,3 +113,9 @@ Validate each DNS server as a single IP literal and optional decimal port
 before replacing the resolver list. Datagram disconnect changes the peer
 on the existing socket and leaves the receiving task active. IPv6 sockets
 start in dual-stack mode where available unless the caller opts out.
+
+## Platform ownership and process limits
+
+Part 06 requires an immediate Dispose operation for each platform owner. For a record holding only managed data the release of its root ends its lifetime. A consuming call takes over the record. URL parameter replacement keeps the transferred array until growth is needed.
+
+On Linux, resolve the process memory controller from its membership and mount root. Apply the lowest finite hard or soft limit at the process and each visible ancestor, accounting for each level's usage when reporting available bytes. Limit the result to MemAvailable, using sysinfo when that field is absent. Omit inactive network interfaces.

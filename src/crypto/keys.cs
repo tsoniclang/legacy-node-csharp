@@ -7,8 +7,9 @@ using static crypto_state;
 
 public static partial class crypto_native
 {
-    public sealed class Pair(string publicKey, string privateKey)
+    public sealed class Pair(string publicKey, string privateKey) : IDisposable
     {
+        public void Dispose() { }
         public string publicPem() => publicKey;
         public string privatePem() => privateKey;
     }

@@ -6,12 +6,13 @@ public static class OsProbe
     {
         if (os.processors() == 0 || os.totalMemory() <= 0 || os.freeMemory() < 0) throw new Exception("host information");
         if (os.systemName().Length == 0 || os.loadAverages().Length != 3 || os.systemUptime() < 0) throw new Exception("system status");
-        var user = os.accountDetails();
+        if (process.memoryLimit() < 0 || process.availableBytes() < 0) throw new Exception("memory limits");
+        using var user = os.accountDetails();
         if (user.username().Length == 0 || user.home().Length == 0) throw new Exception("account");
-        var machines = os.networkSnapshot();
+        using var machines = os.networkSnapshot();
         foreach (var row in machines.rows())
             if (row.owner() >= machines.names().Length) throw new Exception("network owner");
-        var page = os.cpuSnapshot();
+        using var page = os.cpuSnapshot();
         string[] models = page.models();
         uint[] speeds = page.speeds();
         double[] times = page.times();

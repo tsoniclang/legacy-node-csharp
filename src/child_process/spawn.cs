@@ -186,7 +186,8 @@ internal static unsafe partial class ChildSpawn
             }
 
             pid = -1;
-            return denied ? 13 : notDirectory && (plan.Cwd != null || plan.File.Contains('/')) ? 20 : 2;
+            return denied ? 13 : notDirectory &&
+                (plan.File.Contains('/') || plan.Cwd is not null && !System.IO.Directory.Exists(plan.Cwd)) ? 20 : 2;
         }
     }
 

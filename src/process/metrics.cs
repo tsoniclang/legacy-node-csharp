@@ -91,16 +91,6 @@ public static partial class @process
         long allocated = GC.GetTotalMemory(false);
         return [rss, Math.Max(info.TotalCommittedBytes, allocated), allocated, 0, 0];
     }
-    private static long? Cgroup(string name)
-    {
-        try
-        {
-            string text = File.ReadAllText("/sys/fs/cgroup/memory." + name).Trim();
-            return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out long value) ? value : null;
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
-    }
     private static unsafe long Bound(bool available)
     {
         Limit limit = default;
@@ -109,11 +99,7 @@ public static partial class @process
         ulong infinity = OperatingSystem.IsMacOS() ? 0x7fffffffffffffffUL : ulong.MaxValue;
         long bound = limit.Current == infinity || limit.Current > long.MaxValue ? long.MaxValue : (long)limit.Current;
         if (available && bound != long.MaxValue) bound = Math.Max(0, bound - memoryNumbers()[0]);
-        if (OperatingSystem.IsLinux() && Cgroup("max") is long max)
-        {
-            long used = available ? Cgroup("current") ?? 0 : 0;
-            bound = Math.Min(bound, Math.Max(0, max - used));
-        }
+        if (OperatingSystem.IsLinux()) bound = Math.Min(bound, MemoryController.Limit(available));
         return bound;
     }
     public static long memoryLimit() { long n = Bound(false); return n == long.MaxValue ? 0 : n; }

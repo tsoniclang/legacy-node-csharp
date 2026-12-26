@@ -101,11 +101,34 @@ public static partial class network_socket
         catch (SocketException e) { throw HostError.Socket(e); }
     }
 
-    public static NativeAddress socketName(NativeSocket sock, bool peer) =>
-        peer && sock.Raw.SocketType == SocketType.Dgram
-        ? sock.DatagramPeer ?? throw new IOException("ENOTCONN: No socket address")
-        : new((peer ? sock.Raw.RemoteEndPoint : sock.Raw.LocalEndPoint)
+    public static NativeAddress socketName(NativeSocket sock, bool peer)
+    {
+        Socket socket = sock.Raw;
+        if (socket.SocketType == SocketType.Dgram)
+            return peer ? sock.DatagramPeer ?? throw new IOException("ENOTCONN: No socket address")
+                        : DatagramLocal(socket);
+        return new((peer ? socket.RemoteEndPoint : socket.LocalEndPoint)
             ?? throw new IOException("ENOTCONN: No socket address"));
+    }
+
+    [LibraryImport("libc", EntryPoint = "getsockname", SetLastError = true)]
+    private static unsafe partial int LocalName(SafeSocketHandle fd, byte* address, ref uint size);
+    [LibraryImport("libc", EntryPoint = "getpeername", SetLastError = true)]
+    private static unsafe partial int PeerName(SafeSocketHandle fd, byte* address, ref uint size);
+
+    // A raw disconnect can unbind the port without invalidating Socket.LocalEndPoint.
+    private static unsafe NativeAddress DatagramLocal(Socket socket)
+    {
+        IPEndPoint template = socket.AddressFamily == AddressFamily.InterNetworkV6
+            ? new(IPAddress.IPv6Any, 0) : new(IPAddress.Any, 0);
+        SocketAddress address = template.Serialize();
+        uint size = (uint)address.Size;
+        fixed (byte* data = address.Buffer.Span)
+            if (LocalName(socket.SafeHandle, data, ref size) != 0)
+                throw HostError.Failure(Marshal.GetLastPInvokeError(), "getsockname");
+        address.Size = checked((int)size);
+        return new(template.Create(address));
+    }
 
     public static void socketListen(NativeSocket sock, int backlog)
     {
@@ -166,8 +189,18 @@ public static partial class network_socket
         var fd = sock.Raw.SafeHandle;
         var address = peer?.Point.Serialize() ?? new SocketAddress(AddressFamily.Unspecified, 16);
         fixed (byte* data = address.Buffer.Span)
+        {
+            if (peer is null && OperatingSystem.IsMacOS()) data[0] = (byte)address.Size;
             if (Connect(fd, data, (uint)address.Size) != 0)
-                throw HostError.Failure(Marshal.GetLastPInvokeError(), "connect");
+            {
+                int error = Marshal.GetLastPInvokeError();
+                // Darwin can detach the peer and still report a family error.
+                uint size = (uint)address.Size;
+                if (peer is not null || !OperatingSystem.IsMacOS() || error is not (47 or 22) ||
+                    PeerName(fd, data, ref size) == 0 || Marshal.GetLastPInvokeError() != 57)
+                    throw HostError.Failure(error, "connect");
+            }
+        }
         sock.DatagramPeer = peer;
     }
     public static void socketDisconnect(NativeSocket sock) => DatagramConnect(sock, null);
