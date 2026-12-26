@@ -93,12 +93,13 @@ public static unsafe partial class @fs
 
     internal static (string[], byte[]) ReadDirectory(string path)
     {
+        Memory<byte> remaining = default;
+        var entries = new System.Collections.Generic.List<(ReadOnlyMemory<byte> Name, byte Kind)>();
         bool mac = OperatingSystem.IsMacOS();
         int fd = open(PathArg(path), FolderFlags & ~(mac ? 0x100 : 0x20000));
         if (fd < 0) throw Failure(path, Marshal.GetLastPInvokeError());
         nint stream = fdopendir(fd);
         if (stream == 0) { int code = Marshal.GetLastPInvokeError(); close(fd); throw Failure(path, code); }
-        var entries = new System.Collections.Generic.List<(byte[] Name, byte Kind)>();
         try
         {
             ulong* info = stackalloc ulong[18];
@@ -114,23 +115,27 @@ public static unsafe partial class @fs
                 int index = mac ? 20 : 18;
                 byte kind = *((byte*)entry + index);
                 byte* name = (byte*)entry + index + 1;
-                int length = 0; while (name[length] != 0) length++;
-                if (length == 1 && name[0] == '.' || length == 2 && name[0] == '.' && name[1] == '.') continue;
+                var bytes = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(name);
+                if (bytes.SequenceEqual("."u8) || bytes.SequenceEqual(".."u8)) continue;
                 if (kind == 0)
                 {
                     CheckResult(fstatat(fd, name, info, mac ? 0x20 : 0x100), path);
                     kind = (byte)(((mac ? info[0] >> 32 : info[3]) >> 12) & 15);
                 }
-                entries.Add((new ReadOnlySpan<byte>(name, length).ToArray(), kind));
+                // readdir reuses the record. Share a block across names without bounding the whole directory.
+                if (remaining.Length < bytes.Length) remaining = new byte[Math.Max(256, bytes.Length)];
+                bytes.CopyTo(remaining.Span);
+                entries.Add((remaining[..bytes.Length], kind));
+                remaining = remaining[bytes.Length..];
             }
         }
         finally { closedir(stream); }
-        entries.Sort(static (a,b) => a.Name.AsSpan().SequenceCompareTo(b.Name));
+        entries.Sort(static (a, b) => a.Name.Span.SequenceCompareTo(b.Name.Span));
         var names = new string[entries.Count];
         var kinds = new byte[entries.Count];
         for (int i = 0; i < entries.Count; i++)
         {
-            names[i] = System.Text.Encoding.UTF8.GetString(entries[i].Name);
+            names[i] = System.Text.Encoding.UTF8.GetString(entries[i].Name.Span);
             kinds[i] = entries[i].Kind;
         }
         return (names, kinds);

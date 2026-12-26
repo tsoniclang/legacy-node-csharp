@@ -5,6 +5,19 @@ using F = fs_handle.FileHandleHandle;
 
 public static class FileProbe
 {
+    private static async System.Threading.Tasks.Task CheckOrder(string root)
+    {
+        string longName = new string('z', 160);
+        fs.writeText(Path.Combine(root, "\U00010000"), "", false);
+        fs.writeText(Path.Combine(root, longName + "b"), "", false);
+        fs.writeText(Path.Combine(root, longName), "", false);
+        fs.writeText(Path.Combine(root, "\ue000"), "", false);
+        // UTF-16 puts the surrogate pair first. The host sorts by original UTF-8 bytes.
+        string[] expected = ["link", "one", longName, longName + "b", "\ue000", "\U00010000"];
+        using var page = await fs_promises.directoryTask(root);
+        if (!fs.listFolder(root).AsSpan().SequenceEqual(expected) || !page.takeNames().AsSpan().SequenceEqual(expected)
+            || page.takeKinds() is not [10, 8, 8, 8, 8, 8]) throw new Exception("UTF-8 directory order");
+    }
     public static async System.Threading.Tasks.Task Main()
     {
         string root = fs.makeTemporary(Path.Join(".temp", "tsonic-fs-"));
@@ -36,6 +49,7 @@ public static class FileProbe
             using var page = await fs_promises.directoryTask(root);
             if (page.takeNames() is not ["link", "one"] || page.takeKinds() is not [10, 8])
                 throw new Exception("directory page");
+            await CheckOrder(root);
             var watch = fs_inotify.watchOpen(root, "", false);
             try
             {

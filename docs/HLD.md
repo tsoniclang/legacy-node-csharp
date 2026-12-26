@@ -30,7 +30,7 @@ One FileStream owns each open file. Positioned I/O uses RandomAccess. Close reje
 
 A stream adoption owns its file only when requested. Standard descriptors stay open. Reads honor inclusive ranges. Cancellation at loop shutdown releases an opened descriptor even when the program has yet to adopt it.
 
-Use File.Copy after checking device and inode. copyFile succeeds on an alias of the source. cp rejects the same entry. Use utimensat with the original times for preserveTimestamps and the current time otherwise. Without a position, write appends on both hosts. With a position, pwrite leaves the cursor unchanged. Linux appends because O_APPEND wins, while macOS writes at the supplied position. Directory pages and simple lists share one sort over the original UTF-8 names.
+Use File.Copy after checking device and inode. copyFile succeeds on an alias of the source. cp rejects the same entry. Use utimensat with the original times for preserveTimestamps and the current time otherwise. Without a position, write appends on both hosts. With a position, pwrite leaves the cursor unchanged. Linux appends because O_APPEND wins, while macOS writes at the supplied position. Keep the original UTF-8 names in blocks while reading a directory. Directory pages and simple lists share one bytewise sort before decoding.
 
 ## Event delivery
 
