@@ -6,22 +6,22 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static unsafe class fs
+public static unsafe partial class @fs
 {
     private const string libc = "libc";
     private const int Missing = 2;
     private const int Exists = 17;
 
-    [DllImport(libc, SetLastError = true)]
-    private static extern nint realpath([MarshalAs(UnmanagedType.LPUTF8Str)] string path, nint buffer);
-    [DllImport(libc)]
-    private static extern void free(nint memory);
-    [DllImport(libc, SetLastError = true)]
-    private static extern int mkdir([MarshalAs(UnmanagedType.LPUTF8Str)] string path, uint mode);
-    [DllImport(libc, SetLastError = true)]
-    private static extern int rename([MarshalAs(UnmanagedType.LPUTF8Str)] string from, [MarshalAs(UnmanagedType.LPUTF8Str)] string to);
-    [DllImport(libc, SetLastError = true)]
-    private static extern int unlink([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+    [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial nint realpath(string path, nint buffer);
+    [LibraryImport(libc)]
+    private static partial void free(nint memory);
+    [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int mkdir(string path, uint mode);
+    [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int rename(string from, string to);
+    [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int unlink(string path);
 
     private static string PathArg(string path) => !path.Contains('\0') ? path :
         throw new ArgumentException("A path cannot contain a null character");
@@ -47,8 +47,8 @@ public static unsafe class fs
         [FieldOffset(120)] public uint Nanos;
     }
 
-    [DllImport(libc, SetLastError = true)]
-    private static extern int statx(int directory, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+    [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int statx(int directory, string path,
         int flags, uint mask, out Linux data);
 
     [StructLayout(LayoutKind.Explicit, Size = 144)]
@@ -60,10 +60,10 @@ public static unsafe class fs
         [FieldOffset(96)] public long Length;
     }
 
-    [DllImport(libc, SetLastError = true)]
-    private static extern int stat([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out Darwin data);
-    [DllImport(libc, SetLastError = true)]
-    private static extern int lstat([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out Darwin data);
+    [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int stat(string path, out Darwin data);
+    [LibraryImport(libc, StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int lstat(string path, out Darwin data);
 
     public static long[] statNumbers(string path, bool follow)
     {

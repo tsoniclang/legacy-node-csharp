@@ -1,9 +1,9 @@
 {
   "name": "@tsonic/node-csharp",
   "version": "0.3.0",
-  "description": "Tsonic command support for node:fs, node:path and node:process on .NET.",
   "license": "MIT",
   "type": "module",
   "private": true,
-  "files": ["src", "tsonic.json", "node-csharp.csproj"]
+  "files": ["src", "tsonic.json", "node-csharp.csproj"],
+  "scripts": { "check:structure": "node test/structure.mjs" }
 }

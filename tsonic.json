@@ -1,5 +1,11 @@
 {
     "name": "node:",
-    "targets": ["csharp"],
-    "internal": ["fs/options", "fs/stats", "path/lexical"]
+    "targets": [
+        "csharp"
+    ],
+    "internal": [
+        "fs/options",
+        "fs/stats",
+        "path/lexical"
+    ]
 }

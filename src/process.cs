@@ -2,7 +2,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
-public static class process
+public static class @process
 {
     public static string[] programArguments()
     {
