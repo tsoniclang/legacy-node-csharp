@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 
@@ -13,6 +14,7 @@ internal sealed class CompressionFilter : IDisposable
     private readonly CodecInput input = new();
     private readonly byte[] block;
     private bool boundary, disposed;
+    private byte[] prefix = [];
 
     internal CompressionFilter(zlib_native.Options options)
     {
@@ -36,6 +38,12 @@ internal sealed class CompressionFilter : IDisposable
     internal void Put(byte[] data, bool final)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (input.Ended) return;
+        if (prefix.Length != 0)
+        {
+            data = [..prefix, ..data];
+            prefix = [];
+        }
         input.Begin(data, final);
     }
 
@@ -50,17 +58,32 @@ internal sealed class CompressionFilter : IDisposable
             : brotliEncoder.Compress(source, block, out read, out written, input.Final);
     }
 
+    private bool BeginFrame()
+    {
+        var remaining = input.Data.AsSpan(input.Offset);
+        if (remaining.Length < 4)
+        {
+            if (!input.Final) prefix = remaining.ToArray();
+            input.Consumed(input.Final);
+            return false;
+        }
+        uint magic = BinaryPrimitives.ReadUInt32LittleEndian(remaining);
+        if (magic != 0xfd2fb528 && (magic & 0xfffffff0) != 0x184d2a50)
+        {
+            input.Consumed(true);
+            return false;
+        }
+        zstdDecoder!.Reset();
+        boundary = false;
+        return true;
+    }
+
     internal byte[]? Next()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         while (input.Pending)
         {
-            if (boundary)
-            {
-                if (input.Offset == input.Data.Length) { input.Consumed(input.Final); return null; }
-                zstdDecoder!.Reset();
-                boundary = false;
-            }
+            if (boundary && !BeginFrame()) return null;
             var status = Process(input.Data.AsSpan(input.Offset), out int read, out int written);
             input.Offset += read;
             if (status == OperationStatus.InvalidData)
@@ -68,7 +91,7 @@ internal sealed class CompressionFilter : IDisposable
             if (status == OperationStatus.Done)
             {
                 boundary = zstd && decode;
-                if (input.Offset == input.Data.Length) input.Consumed(input.Final || decode && !zstd);
+                if (decode && !zstd || input.Offset == input.Data.Length) input.Consumed(input.Final || decode && !zstd);
                 else if (!boundary) throw new InvalidDataException("Unexpected bytes after compressed data");
             }
             else if (status == OperationStatus.NeedMoreData)

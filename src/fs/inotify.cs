@@ -21,7 +21,7 @@ public static partial class @fs_inotify
         internal CancellationTokenRegistration Cleanup;
         internal string Last = "";
         internal string FileName = "";
-        internal SafeFileHandle? FileWatch;
+        internal SafeFileHandle? FileWatch, Target;
         internal byte[] Input = [];
         internal int At, End;
         internal readonly HashSet<DescriptorWait> Waits = [];
@@ -51,7 +51,17 @@ public static partial class @fs_inotify
         var watch = new NativeWatch();
         try
         {
-            if (!folder && OperatingSystem.IsLinux())
+            if (!folder && OperatingSystem.IsMacOS())
+            {
+                // O_EVTONLY | O_CLOEXEC. No mode argument is passed.
+                int fd = open(full, 0x01008000);
+                if (fd < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "open");
+                watch.Target = new SafeFileHandle((nint)fd, true);
+                watch.FileWatch = DarwinQueue.Open();
+                DarwinQueue.Register(watch.FileWatch, fd, false);
+                watch.FileName = basename.Length == 0 ? Path.GetFileName(full) : basename;
+            }
+            else if (!folder)
             {
                 int fd = inotify_init1(0x80800);
                 if (fd < 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "inotify_init1");
@@ -62,7 +72,7 @@ public static partial class @fs_inotify
             }
             else
             {
-                if (folder) Attach(watch, full, recursive, false, basename);
+                Attach(watch, full, recursive, false, basename);
                 string? parent = Path.GetDirectoryName(full);
                 if (parent is not null) Attach(watch, parent, false, true, Path.GetFileName(full));
             }
@@ -92,6 +102,8 @@ public static partial class @fs_inotify
         };
         source.Error += (_, e) => watch.Fail(@fs.Translate(e.GetException(), directory));
     }
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int open(string path, int flags);
     [LibraryImport("libc", SetLastError = true)] private static partial int inotify_init1(int flags);
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int inotify_add_watch(int fd, string path, uint mask);
@@ -100,6 +112,12 @@ public static partial class @fs_inotify
     private static unsafe string? FileNext(NativeWatch watch)
     {
         var fd = watch.FileWatch!;
+        if (watch.Target is not null)
+        {
+            string? kind = DarwinQueue.FileEvent(fd);
+            if (kind is not null) watch.Last = watch.FileName;
+            return kind;
+        }
         while (true)
         {
             if (watch.At == watch.End)
@@ -166,6 +184,7 @@ public static partial class @fs_inotify
         source.Cleanup.Unregister();
         lock (source.Gate) foreach (var wait in source.Waits) wait.Wake();
         source.FileWatch?.Dispose(); source.FileWatch = null;
+        source.Target?.Dispose(); source.Target = null;
         foreach (var watcher in source.Sources) watcher.Dispose();
         waiter?.TrySetResult();
     }

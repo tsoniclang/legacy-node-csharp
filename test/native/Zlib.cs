@@ -50,6 +50,8 @@ internal static class ZlibProbe
                 if ((await Stream(decode, [..bytes, ..bytes])).Length != 2 * data.Length) throw new Exception("stream members");
             }
         }
+        CheckTrailing("brotli", data);
+        CheckTrailing("zstd", data);
         byte[] dict = data[..64];
         foreach (string kind in new[] { "", "Raw" })
             if (!Run("inflate" + kind, Run("deflate" + kind, data, dict), dict).AsSpan().SequenceEqual(data))
@@ -57,5 +59,28 @@ internal static class ZlibProbe
         if (Z.crc32Native("123456789"u8, 0) != 0xcbf43926) throw new Exception("crc");
         try { Z.sync(new Z.Options("gunzip", 64, 127), Run("gzip", data), false, []); throw new Exception("maxOutputLength"); }
         catch (IOException e) when (e.Message.StartsWith("ERR_BUFFER_TOO_LARGE", StringComparison.Ordinal)) { }
+    }
+
+    private static void CheckTrailing(string name, byte[] data)
+    {
+        byte[] frame = Run(name + "Compress", data);
+        string decoder = name + "Decompress";
+        if (!Run(decoder, [..frame, .."junk"u8]).AsSpan().SequenceEqual(data)) throw new Exception("trailing " + name);
+        for (int split = 0; split < 4; split++)
+        {
+            using var codec = new Z.NativeCodec(new Z.Options(decoder, 64, null), false, []);
+            using var output = new MemoryStream();
+            void Add(byte[] chunk)
+            {
+                Z.step(codec, chunk, false).GetAwaiter().GetResult();
+                while (codec.take() is { } bytes) { output.Write(bytes); Z.step(codec, null, false).GetAwaiter().GetResult(); }
+            }
+            Add([..frame, ..frame.AsSpan(0, split)]);
+            Add(frame[split..]);
+            Add("junk"u8.ToArray());
+            if (output.Length != data.Length * (name == "zstd" ? 2 : 1)) throw new Exception("split " + name);
+        }
+        if (name == "zstd" && Run(decoder, [..frame, 0x50, 0x2a, 0x4d, 0x18, 1, 0, 0, 0, 0xaa, ..frame]).Length != data.Length * 2)
+            throw new Exception("skippable member");
     }
 }

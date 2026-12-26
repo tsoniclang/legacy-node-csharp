@@ -81,3 +81,10 @@ The .NET 11 Brotli and Zstandard encoders and decoders work incrementally
 on bounded blocks. Each asynchronous step transfers the input and codec
 until the host operation completes. The Zstandard decoder resets at a
 frame boundary and accepts the next frame in the same or a later chunk.
+
+Brotli stops at the first complete stream. After a Zstandard frame,
+retain up to three bytes across writes to distinguish the next standard
+or skippable frame from trailing data. macOS watches an individual file
+with EVFILT_VNODE on an event-only descriptor, so a replacement at the
+old name cannot take over the watch. The kernel thread name is bounded
+at a UTF-8 boundary. The process API retains the full title.

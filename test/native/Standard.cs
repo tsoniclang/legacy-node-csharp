@@ -96,6 +96,9 @@ internal static class ProcessTitleProbe
         if (process.currentTitle() != "tsonic-probe") throw new Exception("Title not updated");
         try { process.updateTitle("bad\0name"); throw new Exception("NUL accepted"); }
         catch (ArgumentException) { }
+        string longTitle = new string('a', 62) + "😀more";
+        process.updateTitle(longTitle);
+        if (process.currentTitle() != longTitle) throw new Exception("Logical title truncated");
         process.updateTitle(previous);
     }
 }

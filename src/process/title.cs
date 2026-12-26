@@ -18,14 +18,15 @@ public static partial class @process
     public static void updateTitle(string text)
     {
         if (text.Contains('\0')) throw new ArgumentException("Invalid title");
+        int limit = OperatingSystem.IsMacOS() ? 63 : 15;
         string native = text;
-        if (!OperatingSystem.IsMacOS())
+        if (Encoding.UTF8.GetByteCount(text) > limit)
         {
             var buffer = new StringBuilder();
             int bytes = 0;
             foreach (var rune in text.EnumerateRunes())
             {
-                if (bytes + rune.Utf8SequenceLength > 15) break;
+                if (bytes + rune.Utf8SequenceLength > limit) break;
                 buffer.Append(rune.ToString());
                 bytes += rune.Utf8SequenceLength;
             }
