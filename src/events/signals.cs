@@ -21,6 +21,9 @@ public static partial class events_registry
 
         internal bool Prepare(int number)
         {
+            // Some .NET hosts accept a registration even for uncatchable signals.
+            if (number == system_host.Stop || number == system_host.Kill)
+                throw HostError.Failure(22, "sigaction");
             if (active.TryGetValue(number, out var entry))
             {
                 entry.Listeners++;

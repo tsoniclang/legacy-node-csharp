@@ -56,6 +56,11 @@ internal sealed class Listeners : SynchronizationContext, IServiceProvider
         events_warning.reportWarning(owner, "queued", "probe", null, null);
         before();
         while (turns.TryDequeue(out var run)) run();
+        foreach (int invalid in new[] { 9, OperatingSystem.IsMacOS() ? 17 : 19 })
+        {
+            try { events_registry.prepareSignal(invalid); throw new Exception("uncatchable signal"); }
+            catch (System.IO.IOException error) when (error.Message.StartsWith("EINVAL:")) { }
+        }
         int signal = 28;
         if (!events_registry.prepareSignal(signal) || events_registry.prepareSignal(signal)) throw new Exception("signals");
         var first = events_registry.signalListener(signal, _ => result.Add("removed"));
