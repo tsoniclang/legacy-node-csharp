@@ -235,11 +235,16 @@
             "src/util/numbers.ts",
             "src/util/options.ts",
             "src/util/platform.ts",
-            "src/util/terminal.ts"
+            "src/util/terminal.ts",
+            "src/zlib.ts",
+            "src/zlib/native.rules.json",
+            "src/zlib/native.ts",
+            "src/zlib/options.ts",
+            "src/zlib/stream.ts"
         ]
     },
     "globals-csharp": {
-        "commit": "9520eed863367fd6c1bd6c573b6414d0dd968671",
+        "commit": "8990e19f5d976f623c54318ac3b4a9d2c4806a25",
         "files": [
             "src/crypto/evp.cs",
             "src/crypto/evp_native.cs",
@@ -254,6 +259,8 @@
             "src/network/socket.cs",
             "src/network/tls.cs",
             "src/performance/clock.cs",
+            "src/streams/compression.cs",
+            "src/streams/input.cs",
             "src/system/Bundled.cs",
             "src/system/Dispatch.cs",
             "src/system/HostError.cs",

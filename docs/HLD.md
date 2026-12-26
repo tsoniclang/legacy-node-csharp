@@ -73,3 +73,11 @@ A caller using manual close retains the handle and sees the same stored error.
 The first utilization sample records the dispatcher idle counter and
 monotonic time for that program. A repeating program timer samples delay.
 The histogram uses the same eleven significant bits as the other targets.
+
+## Compression
+
+Use the pinned streams adapter for the zlib formats, CRC and dictionaries.
+The .NET 11 Brotli and Zstandard encoders and decoders work incrementally
+on bounded blocks. Each asynchronous step transfers the input and codec
+until the host operation completes. The Zstandard decoder resets at a
+frame boundary and accepts the next frame in the same or a later chunk.

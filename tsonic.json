@@ -170,6 +170,9 @@
         "util/numbers",
         "util/options",
         "util/platform",
-        "util/terminal"
+        "util/terminal",
+        "zlib/native",
+        "zlib/options",
+        "zlib/stream"
     ]
 }
