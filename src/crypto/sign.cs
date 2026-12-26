@@ -10,8 +10,8 @@ public static partial class crypto_native
     public static VerifyHandle createVerifyNative(string algorithm) => new(algorithm);
     public static void signUpdateDataNative(SignHandle h, ReadOnlySpan<byte> bytes) => h.Append(bytes);
     public static void verifyUpdateDataNative(VerifyHandle h, ReadOnlySpan<byte> bytes) => h.Append(bytes);
-    public static void signUpdateTextNative(SignHandle h, string s, string enc) => h.Append(buffer.encodeText(s, enc));
-    public static void verifyUpdateTextNative(VerifyHandle h, string s, string enc) => h.Append(buffer.encodeText(s, enc));
+    public static void signUpdateTextNative(SignHandle h, string s, string enc) => h.Append(DecodeInput(s, enc));
+    public static void verifyUpdateTextNative(VerifyHandle h, string s, string enc) => h.Append(DecodeInput(s, enc));
 
     private static byte[] SignDigest(string name, byte[] hash, KeyObjectHandle key)
     {
@@ -83,5 +83,5 @@ public static partial class crypto_native
         finally { text.AsSpan().Clear(); }
     }
     public static bool verifyTextWithKey(VerifyHandle h, ReadOnlySpan<byte> pem, string sig, string encoding) =>
-        verifyBytesWithKey(h, pem, buffer.encodeText(sig, encoding));
+        verifyBytesWithKey(h, pem, DecodeInput(sig, encoding));
 }

@@ -25,7 +25,8 @@ public static partial class crypto_native
 
     private static KeyObjectHandle Import(ReadOnlySpan<char> pem, bool secret)
     {
-        var fields = PemEncoding.Find(pem);
+        if (!PemEncoding.TryFind(pem, out var fields))
+            throw new CryptographicException("ERR_OSSL_UNSUPPORTED: Expected a PEM key");
         string label = pem[fields.Label].ToString();
         bool priv = label is "PRIVATE KEY" or "RSA PRIVATE KEY" or "EC PRIVATE KEY";
         if (!priv && (secret || label is not ("PUBLIC KEY" or "RSA PUBLIC KEY")))

@@ -21,7 +21,9 @@ public static partial class crypto_native
     }
     public static byte[] pbkdf2SyncNative(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, uint iterations, uint keylen, string digest)
     {
-        if (iterations == 0 || iterations > int.MaxValue || keylen > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(iterations));
+        if (iterations == 0 || iterations > int.MaxValue)
+            throw new ArgumentException("ERR_OUT_OF_RANGE: Invalid iteration count");
+        if (keylen > int.MaxValue) throw new ArgumentException("ERR_OUT_OF_RANGE: PBKDF2 result does not fit an int");
         if (HashName(digest) is not { } name || name == HashAlgorithmName.MD5)
             return CryptoEvpNative.Pbkdf(password, salt, (int)iterations, (int)keylen, digest);
         return Rfc2898DeriveBytes.Pbkdf2(password, salt, (int)iterations, name, (int)keylen);
@@ -61,7 +63,7 @@ public static partial class crypto_native
     public static unsafe byte[] scryptBytes(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, uint keylen, Cost cost)
     {
         using var consumed = cost;
-        if (keylen > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(keylen));
+        if (keylen > int.MaxValue) throw new ArgumentException("ERR_OUT_OF_RANGE: Invalid scrypt key length");
         byte[] output = new byte[(int)keylen];
         CryptoEvp.Start("scrypt");
         fixed (byte* a = password, b = salt, c = output)
@@ -86,10 +88,17 @@ internal static unsafe partial class CryptoEvpNative
     [LibraryImport(Library, EntryPoint = "EVP_KDF_CTX_free")] private static partial void KdfContextFree(nint context);
     [LibraryImport(Library, EntryPoint = "EVP_KDF_derive")] private static partial int KdfDerive(nint context, byte* output, nuint length, Parameter* options);
     [LibraryImport(Library, EntryPoint = "PKCS5_PBKDF2_HMAC")] private static partial int Pbkdf(byte* pass, int passlen, byte* salt, int saltlen, int iterations, nint md, int size, byte* output);
+    [LibraryImport(Library)] private static partial ulong EVP_MD_get_flags(nint md);
+    private static void RequireFixedDigest(nint md)
+    {
+        const ulong Xof = 2;
+        if ((EVP_MD_get_flags(md) & Xof) != 0)
+            throw new CryptographicException("ERR_OSSL_XOF_DIGESTS_NOT_ALLOWED: Variable length digest");
+    }
     internal static byte[] Pbkdf(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, int iterations, int size, string digest)
     {
         CryptoEvp.Start();
-        if (digest.Contains('\0')) throw new CryptographicException("Invalid digest");
+        if (digest.Contains('\0')) throw new CryptographicException("ERR_CRYPTO_INVALID_DIGEST: Invalid digest");
         byte[] name = System.Text.Encoding.UTF8.GetBytes(digest + '\0');
         byte[] output = new byte[size];
         fixed (byte* n = name, a = password, b = salt, c = output)
@@ -98,6 +107,7 @@ internal static unsafe partial class CryptoEvpNative
             if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + digest);
             try
             {
+                RequireFixedDigest(md);
                 int result = Pbkdf(a, password.Length, b, salt.Length, iterations, md, size, c);
                 if (result != 1) throw CryptoEvp.Error("ERR_CRYPTO_OPERATION_FAILED: PBKDF2 failed");
                 return output;
@@ -109,14 +119,18 @@ internal static unsafe partial class CryptoEvpNative
     internal static byte[] Hkdf(ReadOnlySpan<byte> key, ReadOnlySpan<byte> salt, ReadOnlySpan<byte> info, int size, string digest)
     {
         CryptoEvp.Start();
-        if (digest.Contains('\0')) throw new CryptographicException("Invalid digest");
+        if (digest.Contains('\0')) throw new CryptographicException("ERR_CRYPTO_INVALID_DIGEST: Invalid digest");
         byte[] algorithm = System.Text.Encoding.UTF8.GetBytes(digest + '\0');
         byte[] method = "HKDF\0"u8.ToArray(), aName = "digest\0"u8.ToArray(), kName = "key\0"u8.ToArray(), sName = "salt\0"u8.ToArray(), iName = "info\0"u8.ToArray();
         fixed (byte* a = algorithm)
         {
             nint md = EVP_MD_fetch(0, a, 0);
             if (md == 0) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: " + digest);
-            try { crypto_native.CheckHkdfLength(size, EVP_MD_get_size(md)); }
+            try
+            {
+                RequireFixedDigest(md);
+                crypto_native.CheckHkdfLength(size, EVP_MD_get_size(md));
+            }
             finally { EVP_MD_free(md); }
         }
         if (size == 0) return [];

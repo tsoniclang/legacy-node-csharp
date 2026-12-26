@@ -74,7 +74,6 @@
             "src/http/outgoing.ts",
             "src/http/pool.rules.json",
             "src/http/pool.ts",
-            "src/http/request.ts",
             "src/http/response.ts",
             "src/http/server.ts",
             "src/http/tables.ts",
@@ -252,7 +251,7 @@
         ]
     },
     "globals-csharp": {
-        "commit": "6f0f8cf55f690199a1ef56b259d5a46641a3636d",
+        "commit": "498ff7d7298bcfa0e18f5d001d1f4f9427a54096",
         "files": [
             "src/crypto/evp.cs",
             "src/crypto/evp_native.cs",

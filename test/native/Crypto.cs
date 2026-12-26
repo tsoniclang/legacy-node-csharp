@@ -8,13 +8,40 @@ internal static class Crypto
 {
     public static void Main()
     {
+        CheckErrors();
         foreach (string type in new[] { "ec", "rsa", "ed25519", "ed448", "x25519", "x448" }) Keys(type);
         foreach (string mode in new[] { "aes-256-gcm", "aes-256-cbc", "chacha20-poly1305" }) Cipher(mode);
     }
 
+    private static void Expect(string code, Action action)
+    {
+        try { action(); }
+        catch (Exception error) when (error.Message.StartsWith(code + ":", StringComparison.Ordinal)) { return; }
+        throw new Exception("Expected " + code);
+    }
+
+    private static void CheckErrors()
+    {
+        const string digest = "ERR_CRYPTO_INVALID_DIGEST";
+        Expect(digest, () => createHmacNative("invalid", [1]).Dispose());
+        Expect(digest, () => createSignNative("invalid").Dispose());
+        Expect(digest, () => createVerifyNative("invalid").Dispose());
+        Expect(digest, () => hkdfSyncNative("invalid", [1], [1], [1], 16));
+        Expect("ERR_CRYPTO_INVALID_SCRYPT_PARAMS", () => scryptBytes([1], [1], 16, new(3, null, null, null)));
+        Expect("ERR_OUT_OF_RANGE", () => pbkdf2SyncNative([1], [1], 1, 2147483648, "sha256"));
+        Expect("ERR_OSSL_XOF_DIGESTS_NOT_ALLOWED", () => pbkdf2Native([1], [2], 1, 1, "shake128").GetAwaiter().GetResult());
+        Expect("ERR_OSSL_UNSUPPORTED", () => createPublicKeyPemNative("invalid").Dispose());
+        using var signer = createSignNative("sha256");
+        using var verifier = createVerifyNative("sha256");
+        Expect("ERR_INVALID_ARG_VALUE", () => signUpdateTextNative(signer, "0", "hex"));
+        Expect("ERR_INVALID_ARG_VALUE", () => verifyUpdateTextNative(verifier, "0", "hex"));
+        Expect("ERR_OSSL_UNSUPPORTED", () => signBytesWithKey(signer, "invalid"u8));
+        Expect("ERR_OSSL_UNSUPPORTED", () => verifyBytesWithKey(verifier, "invalid"u8, [1]));
+    }
+
     private static void Keys(string type)
     {
-        var material = pair(type, 2048, "prime256v1");
+        using var material = pair(type, 2048, "prime256v1");
         using var mine = createPrivateKeyNative(material.privatePem());
         using var pub = createPublicKeyFromKeyNative(mine);
         if (keyObjectTypeNative(pub) != "public" || keyObjectAsymmetricTypeNative(mine) != type)
@@ -74,7 +101,15 @@ internal static class Crypto
                 byte[] result = [..part, ..decipherFinalNative(receiver)];
                 if (bad || !nodeTimingSafeEqual(plain, result)) throw new Exception("wrong decryption");
             }
-            catch (CryptographicException) when (bad) { }
+            catch (CryptographicException e) when (bad && e.Message == "Unsupported state or unable to authenticate data") { }
+            Expect("ERR_CRYPTO_INVALID_STATE", () => decipherFinalNative(receiver));
+        }
+        if (auth)
+        {
+            using var noTag = decipher(mode, key, iv);
+            try { decipherFinalNative(noTag); throw new Exception("accepted missing tag"); }
+            catch (CryptographicException e) when (e.Message == "Unsupported state or unable to authenticate data") { }
+            Expect("ERR_CRYPTO_INVALID_STATE", () => decipherFinalNative(noTag));
         }
     }
 }

@@ -72,7 +72,10 @@ internal static unsafe partial class CryptoEvp
     {
         ulong code = ERR_get_error();
         ERR_clear_error();
-        return new CryptographicException($"{Library}: {function} failed (OpenSSL error 0x{code:x})");
+        // Keep the public error code first. Native detail belongs after the message.
+        string message = function.StartsWith("ERR_", StringComparison.Ordinal)
+            ? function : $"{Library}: {function} failed";
+        return new CryptographicException(code == 0 ? message : $"{message} (OpenSSL error 0x{code:x})");
     }
 
     internal static void Check(int code, string function)

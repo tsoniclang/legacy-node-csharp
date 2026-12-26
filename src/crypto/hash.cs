@@ -41,7 +41,7 @@ public static partial class crypto_native
     }
     public static crypto_state.HashHandle createHashNative(string algorithm) => new(new CryptoDigest(algorithm, null));
     public static void hashUpdateNative(crypto_state.HashHandle h, ReadOnlySpan<byte> data) => h.Active().Append(data);
-    public static void hashUpdateTextNative(crypto_state.HashHandle h, string data, string encoding) => hashUpdateNative(h, buffer.encodeText(data, encoding));
+    public static void hashUpdateTextNative(crypto_state.HashHandle h, string data, string encoding) => hashUpdateNative(h, DecodeInput(data, encoding));
     public static crypto_state.HashHandle hashCopyNative(crypto_state.HashHandle h) => new(h.Active().Clone());
     public static byte[] hashDigestNative(crypto_state.HashHandle h)
     {
@@ -51,7 +51,7 @@ public static partial class crypto_native
     public static string hashDigestTextNative(crypto_state.HashHandle h, string encoding) => EncodeDigest(hashDigestNative(h), encoding);
     public static crypto_state.HmacHandle createHmacNative(string algorithm, ReadOnlySpan<byte> key) => new(new CryptoDigest(algorithm, key.ToArray()));
     public static void hmacUpdateNative(crypto_state.HmacHandle h, ReadOnlySpan<byte> data) => h.Active().Append(data);
-    public static void hmacUpdateTextNative(crypto_state.HmacHandle h, string data, string encoding) => hmacUpdateNative(h, buffer.encodeText(data, encoding));
+    public static void hmacUpdateTextNative(crypto_state.HmacHandle h, string data, string encoding) => hmacUpdateNative(h, DecodeInput(data, encoding));
     public static byte[] hmacDigestNative(crypto_state.HmacHandle h)
     {
         try { return h.Active().Finish(); }

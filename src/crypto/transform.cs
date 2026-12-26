@@ -124,14 +124,21 @@ public static partial class crypto_state
         internal byte[] Finish()
         {
             CryptoEvp.Start();
+            nint context = Active;
             Span<byte> tail = stackalloc byte[32];
             try
             {
                 int length;
                 if (authenticated && !encrypt && !tagged) throw new CryptographicException("Unsupported state or unable to authenticate data");
+                int status;
                 fixed (byte* dest = tail)
-                    CryptoEvp.Check(EVP_CipherFinal_ex(Active, dest, &length), authenticated && !encrypt
-                        ? "Unsupported state or unable to authenticate data" : "Cipher finalization");
+                    status = EVP_CipherFinal_ex(context, dest, &length);
+                if (status <= 0 && authenticated && !encrypt)
+                {
+                    ERR_clear_error();
+                    throw new CryptographicException("Unsupported state or unable to authenticate data");
+                }
+                CryptoEvp.Check(status, "Cipher finalization");
                 if (authenticated && encrypt)
                 {
                     var saved = new byte[16];

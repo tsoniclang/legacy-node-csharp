@@ -42,7 +42,7 @@ internal sealed unsafe class OpenSslHash : IDisposable
     internal OpenSslHash(string name, byte[]? key)
     {
         CryptoEvp.Start("createHash");
-        if (name.Contains('\0')) throw new ArgumentException("Invalid digest name");
+        if (name.Contains('\0')) throw new ArgumentException("ERR_CRYPTO_INVALID_DIGEST: Invalid digest name");
         byte[] algorithm = Utf8(name);
         mac = key is not null;
         fixed (byte* label = algorithm)
