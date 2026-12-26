@@ -23,6 +23,26 @@ public static class network_pool
         private Timer? timer;
         private CancellationTokenRegistration end;
 
+        private sealed record Alarm(SynchronizationContext Loop, WeakReference<NativePool> Pool)
+        {
+            internal void Post()
+            {
+                Loop.Post(static state =>
+                {
+                    if (((WeakReference<NativePool>)state!).TryGetTarget(out var pool)) pool.Expire();
+                }, Pool);
+            }
+        }
+
+        // Only native resources remain when the last pool reference disappears.
+        // Socket disposal is idempotent with the socket's own loop-end action.
+        ~NativePool()
+        {
+            end.Unregister();
+            timer?.Dispose();
+            foreach (var entry in entries) socketClose(entry.Pair.Socket);
+        }
+
         private void Remove(LinkedListNode<Entry> node)
         {
             entries.Remove(node);
@@ -39,8 +59,8 @@ public static class network_pool
                 return;
             }
             if (lifetime == 0 || timer != null) return;
-            var loop = ProgramDispatch.Current;
-            timer = new Timer(_ => loop.Post(_ => Expire(), null), null, Due(), Timeout.Infinite);
+            var alarm = new Alarm(ProgramDispatch.Current, new(this));
+            timer = new Timer(static state => ((Alarm)state!).Post(), alarm, Due(), Timeout.Infinite);
         }
 
         private int Due()
@@ -108,7 +128,10 @@ public static class network_pool
                 end.Unregister();
                 var token = ProgramDispatch.End(ProgramDispatch.Current);
                 if (token.IsCancellationRequested) { socketClose(socket); return; }
-                end = token.Register(Clear);
+                end = token.UnsafeRegister(static state =>
+                {
+                    if (((WeakReference<NativePool>)state!).TryGetTarget(out var pool)) pool.Clear();
+                }, new WeakReference<NativePool>(this));
             }
             entries.AddLast(new Entry(key, new NativeIdle(socket, session), Stopwatch.GetTimestamp()));
             Arm();

@@ -44,7 +44,7 @@ Use one account lookup for process and OS. Read Linux CPU affinity for available
 
 ## Network modules
 
-Socket addresses and connection retries use the portable net and dgram modules. The TLS provider reads the host certificate fields in encoded order, preserving repeated attributes. SNI selection runs on the dispatcher. A server with an ALPN callback fails at construction because SslStream cannot return the peer list to that callback. HTTP and HTTPS use the shared Tsonic framing, pooling and timeout logic on these sockets. Each agent closes its active sockets in reverse registration order and increments its generation on destruction.
+Socket addresses and connection retries use the portable net and dgram modules. The TLS provider reads the host certificate fields in encoded order, preserving repeated attributes. SNI selection runs on the dispatcher. A server with an ALPN callback fails at construction because SslStream cannot return the peer list to that callback. HTTP and HTTPS use the shared Tsonic framing, pooling and timeout logic on these sockets. Each agent closes its active sockets in reverse registration order and increments its generation on destruction. Only the two global agents are kept by loop shutdown registrations. Custom agents live as long as their managers and leases. Timers and shutdown hooks refer weakly to idle pools.
 
 DNS records come from c-ares. Each query snapshots its server and bind settings and owns one channel. The program waiter monitors its sockets and deadline. The asynchronous pump destroys the channel before publishing completion, even during dispatcher shutdown. Only an independent DNS record survives for the program to read. Cancellation wakes the descriptor wait and the portable waiter.
 

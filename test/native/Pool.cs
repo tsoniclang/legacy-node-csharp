@@ -8,12 +8,33 @@ internal sealed class Pool : SynchronizationContext, IServiceProvider
 {
     private readonly CancellationTokenSource stop = new();
     public object GetService(Type type) => stop.Token;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference ForgetAgent(NativeSocket socket, uint timeout)
+    {
+        var agent = http_pool.newAgent(1, 1, timeout, true);
+        http_pool.track(agent, socket);
+        http_pool.untrack(agent, socket);
+        saveIdle(http_pool.idlePool(agent), "idle", socket, null);
+        return new WeakReference(agent);
+    }
+
+    private static void CheckAgent(uint timeout)
+    {
+        using var socket = socketOpen(4, false);
+        var weak = ForgetAgent(socket, timeout);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        if (weak.IsAlive || !socketClosed(socket)) throw new Exception("custom agent retained");
+    }
+
     internal static void Probe()
     {
         var loop = new Pool();
         SetSynchronizationContext(loop);
         try
         {
+            CheckAgent(0);
+            CheckAgent(60000);
             var idle = new NativePool(1, 2, 0, false, true);
             using var a = socketOpen(4, false);
             using var b = socketOpen(4, false);
