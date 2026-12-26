@@ -1,0 +1,16 @@
+{
+    "NativeSession": {"category": "handle", "identity": true, "sendable": false, "shareable": false},
+    "NativeSession.constructor": {"fails": false, "reenters": false, "thread": "program", "requires": "nothing", "inputs": []},
+    "tlsSession": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {}, {}]},
+    "tlsName": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {}, {}]},
+    "tlsHandshake": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}]},
+    "tlsSelect": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {}]},
+    "tlsReject": {"fails": false, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}]},
+    "tlsRead": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {}]},
+    "tlsWrite": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}, {"keeps": true}]},
+    "tlsShutdown": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}]},
+    "tlsIdle": {"fails": false, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}]},
+    "tlsAuthorized": {"fails": false, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}]},
+    "tlsAlpn": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}]},
+    "tlsNotify": {"fails": true, "reenters": false, "thread": "program", "requires": "nothing", "inputs": [{}]}
+}

@@ -8,16 +8,14 @@ public static class timers_handles
         private readonly uint delay;
         private readonly bool repeat;
         private readonly SynchronizationContext loop;
-        private Action? callback;
-        private Action? retained;
+        private readonly Kept<Action> callback;
         private CancellationTokenRegistration shutdown;
         private Timer? timer;
         private long generation;
-        private bool running;
         private bool referenced;
 
         internal bool Cancelled { get; private set; }
-        internal bool Closed => callback is null;
+        internal bool Closed => callback.Ended;
         internal bool HasRef => !Closed && referenced;
         internal void SetRef(bool value)
         {
@@ -29,11 +27,10 @@ public static class timers_handles
 
         internal NativeTimer(Action callback, uint delay, bool repeat)
         {
-            this.callback = callback;
+            this.callback = new(callback);
             this.delay = delay;
             this.repeat = repeat;
             loop = ProgramDispatch.Current;
-            retained = callback;
             try
             {
                 SetRef(true);
@@ -70,26 +67,20 @@ public static class timers_handles
 
         private void Ready(long token, uint remaining)
         {
-            if (generation != token || callback is not { } call) return;
+            if (generation != token || Closed) return;
             timer?.Dispose();
             timer = null;
             if (remaining != 0) { Schedule(token, remaining); return; }
-            running = true;
-            if (!repeat) Stop();
+            if (!repeat) Detach();
             try
             {
-                call();
+                callback.Call(static call => call(), !repeat);
                 if (repeat && generation == token) Refresh();
             }
             catch
             {
                 Stop();
                 throw;
-            }
-            finally
-            {
-                running = false;
-                if (Closed) Release();
             }
         }
 
@@ -99,22 +90,19 @@ public static class timers_handles
             Stop();
         }
 
-        private void Stop()
+        private void Detach()
         {
             ++generation;
             SetRef(false);
-            callback = null;
             timer?.Dispose();
             timer = null;
             shutdown.Unregister();
-            if (!running) Release();
         }
 
-        private void Release()
+        private void Stop()
         {
-            var end = retained;
-            retained = null;
-            if (end != null) ProgramDispatch.Release(end);
+            Detach();
+            callback.End();
         }
     }
 }

@@ -1,0 +1,147 @@
+using System;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading;
+using System.Threading.Tasks;
+using static network_context;
+using static network_socket;
+
+public static class network_tls
+{
+    public sealed class NativeSession : IDisposable
+    {
+        internal readonly NativeContext Context;
+        internal readonly SslStream Stream;
+        internal readonly TaskCompletionSource<string> Offered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<SslServerAuthenticationOptions> Selected =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Task? Handshake;
+        internal bool Authorized, Filled;
+        internal string Identity = "";
+        internal string Name = "";
+        internal readonly bool Pause;
+        internal NativeSession(NativeContext context, NativeSocket socket, bool pause)
+        {
+            Context = context;
+            Pause = pause;
+            var raw = socket.Raw;
+            // NetworkStream requires blocking mode. All transport reads and writes use async socket I/O.
+            raw.Blocking = true;
+            Stream = new SslStream(new System.Net.Sockets.NetworkStream(raw, ownsSocket: false), false);
+            socket.Transport = this;
+        }
+
+        public void Dispose()
+        {
+            Selected.TrySetCanceled();
+            Stream.Dispose();
+        }
+
+        private bool Validate(object sender, X509Certificate? cert, X509Chain? chain, SslPolicyErrors errors)
+        {
+            if (!Context.Server && cert != null && Identity != Name)
+            {
+                var peer = (X509Certificate2)cert;
+                if (peer.MatchesHostname(Identity)) errors &= ~SslPolicyErrors.RemoteCertificateNameMismatch;
+                else errors |= SslPolicyErrors.RemoteCertificateNameMismatch;
+            }
+            Authorized = cert != null && errors == SslPolicyErrors.None;
+            return Authorized || !Context.Strict || (Context.Server && !Context.Request);
+        }
+
+        internal SslServerAuthenticationOptions ServerOptions(NativeContext selected)
+        {
+            // The listener owns client authentication even when SNI changes the local certificate.
+            var result = new SslServerAuthenticationOptions
+            {
+                ServerCertificateContext = selected.Certificate() ??
+                    throw new AuthenticationException("ERR_TLS_INVALID_CONTEXT: No server certificate"),
+                EnabledSslProtocols = selected.Versions,
+                ApplicationProtocols = Context.Protocols,
+                ClientCertificateRequired = Context.Request,
+                AllowTlsResume = !Context.Request && !Pause,
+                RemoteCertificateValidationCallback = Validate,
+                CertificateChainPolicy = Context.Trust()
+            };
+            if (selected.Ciphers != null) result.CipherSuitesPolicy = selected.Ciphers;
+            return result;
+        }
+
+        internal Task Start()
+        {
+            if (Context.Server)
+                return Pause ? Stream.AuthenticateAsServerAsync(Select, null, CancellationToken.None)
+                    : Stream.AuthenticateAsServerAsync(ServerOptions(Context));
+            var options = new SslClientAuthenticationOptions
+            {
+                TargetHost = Name,
+                ClientCertificateContext = Context.Certificate(),
+                EnabledSslProtocols = Context.Versions,
+                ApplicationProtocols = Context.Protocols,
+                CertificateChainPolicy = Context.Trust(),
+                RemoteCertificateValidationCallback = Validate,
+                AllowTlsResume = Context.Strict && Context.SystemRoots && Context.Certificates.Count == 0
+                    && Name == Identity
+            };
+            if (Context.Ciphers != null) options.CipherSuitesPolicy = Context.Ciphers;
+            return Stream.AuthenticateAsClientAsync(options);
+        }
+
+        private ValueTask<SslServerAuthenticationOptions> Select(SslStream stream, SslClientHelloInfo hello,
+            object? state, CancellationToken stop)
+        {
+            Offered.TrySetResult(hello.ServerName);
+            return new(Selected.Task.WaitAsync(stop));
+        }
+    }
+
+    public static NativeSession tlsSession(NativeContext context, NativeSocket socket, bool pause) =>
+        new(context, socket, pause);
+
+    public static void tlsName(NativeSession session, string identity, string sni)
+    {
+        session.Identity = identity;
+        session.Name = sni;
+    }
+
+    public static async Task<string?> tlsHandshake(NativeSession session)
+    {
+        session.Handshake = session.Start();
+        if (session.Context.Server && session.Pause &&
+            await Task.WhenAny(session.Handshake, session.Offered.Task).ConfigureAwait(false) == session.Offered.Task)
+            return await session.Offered.Task.ConfigureAwait(false);
+        await session.Handshake.ConfigureAwait(false);
+        return null;
+    }
+
+    public static Task tlsSelect(NativeSession session, NativeContext context)
+    {
+        session.Selected.TrySetResult(session.ServerOptions(context));
+        return session.Handshake!;
+    }
+
+    public static void tlsReject(NativeSession session) => session.Selected.TrySetCanceled();
+    public static async Task<byte[]?> tlsRead(NativeSession session, uint size)
+    {
+        var buffer = GC.AllocateUninitializedArray<byte>(checked((int)size));
+        int count = await session.Stream.ReadAsync(buffer).ConfigureAwait(false);
+        session.Filled = count == buffer.Length;
+        if (count == 0) return null;
+        Array.Resize(ref buffer, count);
+        return buffer;
+    }
+
+    public static Task tlsWrite(NativeSession session, byte[] data) => session.Stream.WriteAsync(data).AsTask();
+    public static Task tlsShutdown(NativeSession session) => session.Stream.ShutdownAsync();
+    public static void tlsNotify(NativeSession session)
+    {
+        var close = session.Stream.ShutdownAsync();
+        if (close.IsCompleted) close.GetAwaiter().GetResult();
+        else _ = close.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    public static bool tlsIdle(NativeSession session) => session.Stream.IsAuthenticated && !session.Filled;
+    public static bool tlsAuthorized(NativeSession session) => session.Authorized;
+    public static string tlsAlpn(NativeSession session) => session.Stream.NegotiatedApplicationProtocol.ToString();
+}

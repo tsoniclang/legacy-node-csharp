@@ -19,3 +19,7 @@ The [CLR string limit](https://github.com/dotnet/runtime/blob/main/src/libraries
 Use the portable POSIX and Windows path algorithms. Working directory is a live process property. Environment reads and child snapshots share one locked table. A worker checks both the peer process of its inherited socket and the actual parent before taking the channel once. Process.WaitForExitAsync watches that parent until the program loop ends.
 
 Use fixed-argument interop. On Apple silicon a C variadic argument goes on the stack, so a fixed .NET signature may only call such a function when the variable part is empty.
+
+## URL and connection providers
+
+Use the portable URL parsers and the same UTS 46 service as globals. URL replacement updates an attached search-parameter handle in place. The address, socket, pool and TLS providers are shared with globals at the pin in form.json. The connection queue owns serialization, with the asynchronous SslStream operations behind the TLS declarations.
