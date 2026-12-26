@@ -12,6 +12,6 @@ package to receive fixes for bundled libraries. See [host differences](docs/diff
 
 To prepare a package from source, keep globals-csharp beside this repository.
 Run `npm run build:native` on each supported host with a C toolchain, make,
-pkg-config, Perl, curl and tar. Collect both runtime folders before running
+pkg-config, Perl, curl and tar. Linux also needs GCC and dpkg-deb to unpack the checksummed build inputs in `native/linux.json`. The sysroot stays under `.temp`. Collect both runtime folders before running
 `node test/package.mjs` in each repository. The release pins and checksums
 are in `native/releases.json`. The generated binaries stay out of Git.

@@ -20,6 +20,12 @@ for (const release of releases) {
         if (rid === "linux-x64") {
             assert.equal(binary.readUInt32BE(), 0x7f454c46, file);
             assert.equal(binary.readUInt16LE(18), 62, file);
+            const versions = binary.toString("latin1").match(/GLIBC_[A-Za-z0-9_.]+(?=\0)/g);
+            assert(versions?.length, file + " lacks glibc requirements");
+            for (const version of versions) {
+                const match = /^GLIBC_2\.(\d+)(?:\.\d+)?$/.exec(version);
+                assert(match && Number(match[1]) <= 27, file + " requires " + version);
+            }
         } else {
             assert.equal(binary.readUInt32LE(), 0xfeedfacf, file);
             assert.equal(binary.readUInt32LE(4), 0x0100000c, file);

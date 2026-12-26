@@ -16,21 +16,38 @@ mkdirSync(cache, { recursive: true });
 const sha = file => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 const env = { ...process.env, CFLAGS: "-O2 -DNDEBUG" };
-if (mac) {
-    env.MACOSX_DEPLOYMENT_TARGET = "11.0";
-    env.PKG_CONFIG_LIBDIR = join(cache, "empty");
-    env.PKG_CONFIG_PATH = "";
-    mkdirSync(env.PKG_CONFIG_LIBDIR, { recursive: true });
-}
+env.PKG_CONFIG_LIBDIR = join(cache, "empty");
+env.PKG_CONFIG_PATH = "";
+mkdirSync(env.PKG_CONFIG_LIBDIR, { recursive: true });
+if (mac) env.MACOSX_DEPLOYMENT_TARGET = "11.0";
+else linuxHeaders();
 
 function run(cwd, tool, args) {
     execFileSync(tool, args, { cwd, stdio: "inherit", env });
 }
 
-function unpack({ name, version, url, sha256 }) {
+function download({ url, sha256 }) {
     const archive = join(cache, basename(url));
     if (!existsSync(archive)) run(cache, "curl", ["--fail", "--location", "--proto", "=https", "-o", archive, url]);
-    if (sha(archive) !== sha256) throw new Error("Source checksum differs for " + name);
+    if (sha(archive) !== sha256) throw new Error("Source checksum differs for " + url);
+    return archive;
+}
+
+function linuxHeaders() {
+    // Only build inputs. No package scripts run and no system files change.
+    const sysroot = mkdtempSync(join(cache, "sysroot-"));
+    const pins = JSON.parse(readFileSync(new URL("linux.json", import.meta.url)));
+    for (const pin of pins) run(cache, "dpkg-deb", ["-x", download(pin), sysroot]);
+    const arch = "x86_64-linux-gnu";
+    const lib = join(sysroot, "usr/lib", arch);
+    env.CC = "gcc";
+    env.CFLAGS += " -std=gnu11 --sysroot=" + sysroot;
+    env.CPPFLAGS = "--sysroot=" + sysroot;
+    env.LDFLAGS = "--sysroot=" + sysroot + " -B" + lib + "/ -L" + lib + " -L" + join(sysroot, "lib", arch);
+}
+
+function unpack({ name, version, url, sha256 }) {
+    const archive = download({ url, sha256 });
     const work = mkdtempSync(join(cache, name + "-"));
     run(work, "tar", ["-xzf", archive]);
     return join(work, name + "-" + version);
