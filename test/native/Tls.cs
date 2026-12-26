@@ -36,10 +36,13 @@ internal static class Tls
         var untrusted = tlsContext(false, false, true, 0x303, 0x304);
         await RejectPeer(server, plain, untrusted, "localhost", "DEPTH_ZERO_SELF_SIGNED_CERT");
         await RejectPeer(server, plain, client, "wrong.example", "ERR_TLS_CERT_ALTNAME_INVALID");
-        await Connect(server, plain, client, true);
-        await Connect(server, mutual, identity, false);
-        await Connect(server, mutual, identity, false);
-        try { await Connect(server, mutual, client, false); }
+        var selected = tlsContext(true, false, true, 0x303, 0x304);
+        contextCertificates(selected, cert.ExportCertificatePem(), false);
+        contextKey(selected, key.ExportPkcs8PrivateKeyPem(), "");
+        await Connect(server, plain, client, selected);
+        await Connect(server, mutual, identity, null);
+        await Connect(server, mutual, identity, null);
+        try { await Connect(server, mutual, client, null); }
         catch (AuthenticationException) { return; }
         throw new Exception("A client without a certificate was accepted");
     }
@@ -111,7 +114,7 @@ internal static class Tls
         Fails("ERR_INVALID_ARG_VALUE", () => contextPfx(context, [], "a\0"));
     }
 
-    private static async Task Connect(NativeSocket server, NativeContext settings, NativeContext identity, bool pause)
+    private static async Task Connect(NativeSocket server, NativeContext settings, NativeContext identity, NativeContext? selected)
     {
         using var client = socketOpen(4, false);
         if (!socketStart(client, socketName(server, false))) await socketWritable(client);
@@ -119,14 +122,14 @@ internal static class Tls
         await socketReadable(server);
         using var peer = socketAccept(server)!;
         var outgoing = tlsSession(identity, client, false);
-        var incoming = tlsSession(settings, peer, pause);
+        var incoming = tlsSession(settings, peer, selected != null);
         tlsName(outgoing, "localhost", "localhost");
         var request = tlsHandshake(outgoing);
         var name = await tlsHandshake(incoming);
-        if (pause)
+        if (selected != null)
         {
             if (name != "localhost") throw new Exception("SNI");
-            await tlsSelect(incoming, settings);
+            await tlsSelect(incoming, selected);
         }
         await request;
         if (!tlsAuthorized(outgoing) || tlsAlpn(outgoing) != "h2") throw new Exception("ALPN or trust");

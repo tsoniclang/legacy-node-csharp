@@ -23,13 +23,16 @@ public static class network_tls
         internal Task? Handshake;
         internal bool Authorized;
         private string? rejection;
+        private CipherSuitesPolicy? suites;
+        private SslProtocols versions;
         internal ReadOnlyMemory<byte> Pending;
         internal string Identity = "";
         internal string Name = "";
         internal readonly bool Pause;
         internal NativeSession(NativeContext context, NativeSocket socket, bool pause)
         {
-            _ = context.SessionVersions();
+            versions = context.SessionVersions();
+            suites = context.Ciphers;
             Context = context;
             Pause = pause;
             var raw = transport = socket.Raw;
@@ -84,24 +87,32 @@ public static class network_tls
         internal SslServerAuthenticationOptions ServerOptions(NativeContext selected)
         {
             // The listener owns client authentication even when SNI changes the local certificate.
+            versions = selected.SessionVersions();
+            suites = selected.Ciphers;
             var result = new SslServerAuthenticationOptions
             {
                 ServerCertificateContext = selected.Certificate() ??
                     throw new AuthenticationException("ERR_TLS_INVALID_CONTEXT: No server certificate"),
-                EnabledSslProtocols = selected.SessionVersions(),
+                EnabledSslProtocols = versions,
                 ApplicationProtocols = Context.Protocols,
                 ClientCertificateRequired = Context.Request,
                 AllowTlsResume = !Context.Request && !Pause,
                 RemoteCertificateValidationCallback = Validate,
                 CertificateChainPolicy = Context.Trust()
             };
-            if (selected.Ciphers != null) result.CipherSuitesPolicy = selected.Ciphers;
+            if (suites != null) result.CipherSuitesPolicy = suites;
             return result;
         }
 
         internal async Task Start()
         {
             try { await Authenticate().ConfigureAwait(false); }
+            catch (Exception error) when (OperatingSystem.IsMacOS() && versions == SslProtocols.Tls13 &&
+                error is PlatformNotSupportedException or AuthenticationException { InnerException: PlatformNotSupportedException })
+            {
+                throw new AuthenticationException(
+                    "ERR_TLS_INVALID_PROTOCOL_VERSION: TLS 1.3 is unavailable with this macOS TLS provider", error);
+            }
             catch (AuthenticationException error) when (rejection != null)
             {
                 throw new AuthenticationException(rejection + ": " + error.Message, error);
@@ -115,6 +126,14 @@ public static class network_tls
             {
                 throw new IOException("ECONNRESET: Peer closed during TLS handshake", error);
             }
+
+            // Some providers accept a suite policy but negotiate outside it.
+            // Check the actual handshake, including a resumed or SNI-selected one.
+            if ((versions & Stream.SslProtocol) == 0)
+                throw new AuthenticationException("ERR_TLS_INVALID_PROTOCOL_VERSION: Negotiated protocol outside requested range");
+            if (suites != null && (OperatingSystem.IsWindows() ||
+                !System.Linq.Enumerable.Contains(suites.AllowedCipherSuites, Stream.NegotiatedCipherSuite)))
+                throw new AuthenticationException("ERR_SSL_NO_CIPHER_MATCH: Negotiated cipher outside requested suites");
         }
 
         private Task Authenticate()
@@ -126,14 +145,14 @@ public static class network_tls
             {
                 TargetHost = Name,
                 ClientCertificateContext = Context.Certificate(),
-                EnabledSslProtocols = Context.SessionVersions(),
+                EnabledSslProtocols = versions,
                 ApplicationProtocols = Context.Protocols,
                 CertificateChainPolicy = Context.Trust(),
                 RemoteCertificateValidationCallback = Validate,
                 AllowTlsResume = Context.Strict && Context.SystemRoots && Context.Certificates.Count == 0
                     && Name == Identity
             };
-            if (Context.Ciphers != null) options.CipherSuitesPolicy = Context.Ciphers;
+            if (suites != null) options.CipherSuitesPolicy = suites;
             return Stream.AuthenticateAsClientAsync(options);
         }
 

@@ -13,6 +13,8 @@ The TLS implementation uses SslStream and the platform certificate store. The fo
 
 Sessions use TLS 1.2 or 1.3 within the requested range. The host supplies the default cipher and curve policies. A server requesting client certificates performs a full handshake on reconnect.
 
+On macOS the default .NET 11 TLS provider rejects TLS 1.3 alone with ERR_TLS_INVALID_PROTOCOL_VERSION. The .NET switch `System.Net.Security.UseNetworkFramework` enabled TLS 1.3 and ALPN in a client probe, but the provider negotiated a different cipher from the one requested. A negotiated suite outside the selection fails with ERR_SSL_NO_CIPHER_MATCH before the connection reaches the program.
+
 Node crypto uses OpenSSL 3 for scrypt, extended digest names, algorithm lists, extra key types and incremental cipher modes. These operations need libcrypto.so.3 on Linux or the bundled libcrypto.3.dylib on macOS. As in Node, authenticated decryption streams provisional bytes from update. Use them only after final has verified the tag.
 
 On C#, the Brotli mode has no effect. .NET does not offer it.

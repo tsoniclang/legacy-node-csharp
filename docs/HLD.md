@@ -22,7 +22,7 @@ Use fixed-argument interop. On Apple silicon a C variadic argument goes on the s
 
 ## URL and connection providers
 
-Use the portable URL parsers and the same UTS 46 service as globals. URL replacement updates an attached search-parameter handle in place. The address, socket, pool and TLS providers are shared with globals at the pin in form.json. The connection queue owns serialization, with the asynchronous SslStream operations behind the TLS declarations.
+Use the portable URL parsers and the same UTS 46 service as globals. URL replacement updates an attached search-parameter handle in place. The address, socket, pool and TLS providers are shared with globals at the pin in form.json. The connection queue owns serialization, with the asynchronous SslStream operations behind the TLS declarations. Verify the negotiated protocol and cipher against the requested policy before exposing either end of the connection.
 
 ## Files and streams
 
