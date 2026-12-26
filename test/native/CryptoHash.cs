@@ -3,8 +3,32 @@ using System;
 using System.Text;
 internal static class CryptoHashProbe
 {
+    private static void CheckKeys()
+    {
+        byte[] key = [1, 2, 3];
+        byte[] message = [4, 5];
+        foreach (string algorithm in new[] { "sha256", "sha224" })
+        {
+            using var first = crypto_native.createHmacNative(algorithm, key);
+            if (key is not [1, 2, 3]) throw new Exception("Caller key changed");
+            key[0] = 0;
+            crypto_native.hmacUpdateNative(first, message);
+            using var second = crypto_native.createHmacNative(algorithm, [1, 2, 3]);
+            crypto_native.hmacUpdateNative(second, message);
+            if (crypto_native.hmacDigestTextNative(first, "hex") != Convert.ToHexStringLower(crypto_native.hmacDigestNative(second)))
+                throw new Exception("Provider retained caller key");
+            key[0] = 1;
+            using var empty = crypto_native.createHmacNative(algorithm, []);
+            crypto_native.hmacUpdateNative(empty, message);
+            string expected = algorithm == "sha256" ?
+                Convert.ToHexStringLower(System.Security.Cryptography.HMACSHA256.HashData(Array.Empty<byte>(), message)) :
+                "2e380e8f6f264b664ba1aeeb3c1bf97add436c3a9b9257955e5fc9fd";
+            if (crypto_native.hmacDigestTextNative(empty, "hex") != expected) throw new Exception("Empty HMAC key");
+        }
+    }
     internal static void Main()
     {
+        CheckKeys();
         byte[] abc = Encoding.ASCII.GetBytes("abc");
         var original = crypto_native.createHashNative("sha256");
         crypto_native.hashUpdateNative(original, abc);

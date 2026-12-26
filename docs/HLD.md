@@ -123,7 +123,7 @@ Part 06 requires an immediate Dispose operation for each platform owner. For a r
 
 On Linux, resolve the process memory controller from its membership and mount root. Apply the lowest finite hard or soft limit at the process and each visible ancestor, accounting for each level's usage when reporting available bytes. Limit the result to MemAvailable, using sysinfo when that field is absent. On macOS, os.freemem counts free pages. The process can also use inactive and purgeable pages. Read both counts from the same host statistics call. Omit inactive network interfaces.
 
-An HMAC digest releases its key and returns empty bytes on subsequent reads. A hash rejects repeated finalization.
+Borrow the key only during HMAC creation. The provider owns its keyed state and leaves the caller’s bytes untouched. An HMAC digest releases its key and returns empty bytes on subsequent reads. A hash rejects repeated finalization.
 
 ## Workers and message ports
 

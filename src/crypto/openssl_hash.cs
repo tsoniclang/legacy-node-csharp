@@ -39,12 +39,12 @@ internal sealed unsafe class OpenSslHash : IDisposable
     private readonly bool mac;
     private static byte[] Utf8(string value) => Encoding.UTF8.GetBytes(value + '\0');
     private static void Require(int ok) { if (ok != 1) throw CryptoEvp.Error("ERR_CRYPTO_INVALID_DIGEST: OpenSSL digest"); }
-    internal OpenSslHash(string name, byte[]? key)
+    internal OpenSslHash(string name, bool mac, ReadOnlySpan<byte> key)
     {
         CryptoEvp.Start("createHash");
         if (name.Contains('\0')) throw new ArgumentException("ERR_CRYPTO_INVALID_DIGEST: Invalid digest name");
         byte[] algorithm = Utf8(name);
-        mac = key is not null;
+        this.mac = mac;
         fixed (byte* label = algorithm)
         {
             if (!mac)
@@ -77,7 +77,7 @@ internal sealed unsafe class OpenSslHash : IDisposable
                         options[0] = new() { Key = field, Type = 4, Data = label, Size = (nuint)(algorithm.Length - 1), Returned = nuint.MaxValue };
                         options[1] = default;
                         byte placeholder = 0;
-                        Require(CryptoEvpNative.EVP_MAC_init(context, key!.Length == 0 ? &placeholder : secret, (nuint)key.Length, options));
+                        Require(CryptoEvpNative.EVP_MAC_init(context, key.IsEmpty ? &placeholder : secret, (nuint)key.Length, options));
                     }
                     catch { Dispose(); throw; }
                     finally { CryptoEvpNative.EVP_MAC_free(obj); }
@@ -175,14 +175,15 @@ internal sealed class CryptoDigest : IDisposable
 {
     private IncrementalHash? managed;
     private OpenSslHash? native;
-    internal CryptoDigest(string name, byte[]? key)
+    internal CryptoDigest(string name)
     {
-        try
-        {
-            if (crypto_native.HashName(name) is not { } algorithm) { native = new OpenSslHash(name, key); return; }
-            managed = key is null ? IncrementalHash.CreateHash(algorithm) : IncrementalHash.CreateHMAC(algorithm, key);
-        }
-        finally { if (key is not null) CryptographicOperations.ZeroMemory(key); }
+        if (crypto_native.HashName(name) is { } algorithm) managed = IncrementalHash.CreateHash(algorithm);
+        else native = new OpenSslHash(name, false, default);
+    }
+    internal CryptoDigest(string name, ReadOnlySpan<byte> key)
+    {
+        if (crypto_native.HashName(name) is { } algorithm) managed = IncrementalHash.CreateHMAC(algorithm, key);
+        else native = new OpenSslHash(name, true, key);
     }
     private CryptoDigest(IncrementalHash? managed, OpenSslHash? native) { this.managed = managed; this.native = native; }
     internal CryptoDigest Clone() => new(managed?.Clone(), native?.Clone());

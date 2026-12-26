@@ -64,7 +64,7 @@ public static partial class crypto_state
         internal Signature(string name)
         {
             Name = name;
-            digest = new(name, null);
+            digest = new(name);
         }
         private CryptoDigest Active => digest ?? throw new InvalidOperationException("ERR_CRYPTO_INVALID_STATE: Signature finalized");
         internal void Append(ReadOnlySpan<byte> bytes) => Active.Append(bytes);

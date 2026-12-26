@@ -53,16 +53,16 @@ public static class url_params
     }
     public sealed class URLHandle
     {
-        private Authority origin = new("", "", "", null, null);
+        private Authority? origin;
         private string pathname = "";
         private bool isOpaque;
         private string? search, hash;
         private URLSearchParamsHandle? handle;
-        public string scheme() => origin.Scheme;
-        public string username() => origin.Username;
-        public string password() => origin.Password;
-        public string? host() => origin.Host;
-        public int? port() => origin.Port;
+        public string scheme() => origin?.Scheme ?? "";
+        public string username() => origin?.Username ?? "";
+        public string password() => origin?.Password ?? "";
+        public string? host() => origin?.Host;
+        public int? port() => origin?.Port;
         public string path() => pathname;
         public bool opaque() => isOpaque;
         public string? query() => search;
@@ -78,7 +78,7 @@ public static class url_params
         }
         public void setAuthority(Authority authority)
         {
-            origin.Dispose();
+            origin?.Dispose();
             origin = authority;
         }
         public void setPath(string path) => pathname = path;

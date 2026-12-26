@@ -34,12 +34,9 @@ public static partial class crypto_native
         "sha3512" when SHA3_512.IsSupported => HashAlgorithmName.SHA3_512,
         _ => null
     };
-    internal static string EncodeDigest(byte[] bytes, string encoding)
-    {
-        using var decoder = new string_decoder.NativeDecoder(encoding);
-        return decoder.read(bytes, true);
-    }
-    public static crypto_state.HashHandle createHashNative(string algorithm) => new(new CryptoDigest(algorithm, null));
+    internal static string EncodeDigest(byte[] bytes, string encoding) =>
+        string_decoder.NativeDecoder.Decode(bytes, encoding);
+    public static crypto_state.HashHandle createHashNative(string algorithm) => new(new CryptoDigest(algorithm));
     public static void hashUpdateNative(crypto_state.HashHandle h, ReadOnlySpan<byte> data) => h.Active().Append(data);
     public static void hashUpdateTextNative(crypto_state.HashHandle h, string data, string encoding) => hashUpdateNative(h, DecodeInput(data, encoding));
     public static crypto_state.HashHandle hashCopyNative(crypto_state.HashHandle h) => new(h.Active().Clone());
@@ -49,7 +46,7 @@ public static partial class crypto_native
         finally { h.Dispose(); }
     }
     public static string hashDigestTextNative(crypto_state.HashHandle h, string encoding) => EncodeDigest(hashDigestNative(h), encoding);
-    public static crypto_state.HmacHandle createHmacNative(string algorithm, ReadOnlySpan<byte> key) => new(new CryptoDigest(algorithm, key.ToArray()));
+    public static crypto_state.HmacHandle createHmacNative(string algorithm, ReadOnlySpan<byte> key) => new(new CryptoDigest(algorithm, key));
     public static void hmacUpdateNative(crypto_state.HmacHandle h, ReadOnlySpan<byte> data) => h.Active().Append(data);
     public static void hmacUpdateTextNative(crypto_state.HmacHandle h, string data, string encoding) => hmacUpdateNative(h, DecodeInput(data, encoding));
     public static byte[] hmacDigestNative(crypto_state.HmacHandle h)
@@ -61,7 +58,7 @@ public static partial class crypto_native
     public static string hmacDigestTextNative(crypto_state.HmacHandle h, string encoding) => EncodeDigest(hmacDigestNative(h), encoding);
     public static string digestBytes(string algorithm, ReadOnlySpan<byte> data)
     {
-        using var hash = new CryptoDigest(algorithm, null);
+        using var hash = new CryptoDigest(algorithm);
         hash.Append(data);
         return Convert.ToHexStringLower(hash.Finish());
     }

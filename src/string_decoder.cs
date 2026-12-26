@@ -26,7 +26,7 @@ public static class @string_decoder
             }
             input[..(prefix.Length - carry)].CopyTo(prefix[carry..]);
             int end = Complete(prefix);
-            string first = Decode(prefix[..end]);
+            string first = Decode(prefix[..end], encoding);
             return first + Consume(input[(end - carry)..], final);
         }
 
@@ -34,7 +34,7 @@ public static class @string_decoder
         {
             int end = final ? bytes.Length : Complete(bytes);
             pending = bytes[end..].ToArray();
-            return Decode(bytes[..end]);
+            return Decode(bytes[..end], encoding);
         }
 
         private int Complete(ReadOnlySpan<byte> bytes)
@@ -56,7 +56,7 @@ public static class @string_decoder
             return bytes.Length;
         }
 
-        private string Decode(ReadOnlySpan<byte> bytes)
+        internal static string Decode(ReadOnlySpan<byte> bytes, string encoding)
         {
             switch (encoding)
             {

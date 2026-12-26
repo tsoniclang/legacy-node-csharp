@@ -43,7 +43,7 @@ public static partial class crypto_native
         RequirePrivate(key);
         if (key.Native != null) return CryptoEvp.Sign(key.Native, data, name, null);
         name ??= "sha256";
-        using var hash = new CryptoDigest(name, null);
+        using var hash = new CryptoDigest(name);
         hash.Append(data);
         return SignDigest(name, hash.Finish(), key);
     }
@@ -52,7 +52,7 @@ public static partial class crypto_native
     {
         if (key.Native != null) return CryptoEvp.Verify(key.Native, data, signature, name, null);
         name ??= "sha256";
-        using var hash = new CryptoDigest(name, null);
+        using var hash = new CryptoDigest(name);
         hash.Append(data);
         return VerifyDigest(name, hash.Finish(), key, signature);
     }
