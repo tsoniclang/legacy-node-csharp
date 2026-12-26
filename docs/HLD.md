@@ -88,3 +88,15 @@ or skippable frame from trailing data. macOS watches an individual file
 with EVFILT_VNODE on an event-only descriptor, so a replacement at the
 old name cannot take over the watch. The kernel thread name is bounded
 at a UTF-8 boundary. The process API retains the full title.
+
+## Child processes
+
+Use posix_spawn to select inherited descriptors and working directory
+without changing the caller's state. Only the parent ends of pipes are
+nonblocking. A fixed-argument .NET system call sets the flag. The child
+gets the requested standard descriptors and, for workers, the channel.
+
+Poll the Linux process descriptor or Darwin process event with the same
+waiter used by the pipes. The synchronous pump services input, output,
+errors, exit and a single deadline together. A pipe goes to its stream or
+stays with the collector. Reaping the process does not discard its output.
