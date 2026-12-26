@@ -140,3 +140,9 @@ native builder stages c-ares and nghttp2 here and macOS libcrypto with
 globals-csharp. Check the source stamp, version, binary digest, target
 architecture and license digest for every required library on both hosts.
 The Linux build also checks the glibc symbol versions.
+
+Native probes are grouped by subject under `test/native`. The system group
+covers files, processes and timers. The network group covers addresses and
+connections. The codecs group covers buffers, crypto and compression. Terminal
+probes stay together. Only the source root groups public modules by their
+import names. The 20-unit limit applies within each module and test folder.
