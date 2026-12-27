@@ -339,18 +339,19 @@ error, exit and one deadline through collection. Reaping cannot discard
 captured output. On timeout or overflow interrupt only the collector's
 pipes. A transferred stream keeps its own pipe.
 
-A worker using the shared .NET runtime must locate the parent's running
-installation even when the worker replaces its environment. Resolve the
-installation from the loaded runtime in the native worker provider. Give
-the app host the architecture-specific .NET root for startup only. Carry
-the displaced value, including the distinction between missing and empty,
-in the private worker launch metadata. Keep the file, arguments and
-message protocol unchanged. A self-contained program needs no locator.
+When a worker starts another invocation of this program, the worker
+provider selects the absolute dotnet host of the loaded shared runtime,
+its runtime version and the on-disk entry assembly. Use a private argument
+prefix for this launch. After the existing parent and socket checks, expose
+the original executable and worker argument vector through process.execPath
+and process.argv. A nested invocation follows the same rule. The executable
+in a spawn plan is the first argument, including after selecting the host.
 
-Before the first program environment read or child snapshot, expose the
-requested environment with its original root value and no startup metadata.
-A nested worker selects the running installation independently. Keep the
-ordinary child process path and the parent's environment unchanged.
+Leave the requested environment untouched. Runtime discovery must never
+add a variable to the program, a thread or a child process. Keep ordinary
+executable launch for other programs, self-contained deployments, NativeAOT
+and single files. A framework-dependent single file has no separate entry
+assembly and still requires runtime discovery by its own app host.
 
 Validate the inherited worker channel against both the peer and actual
 parent, then take it once. Observe the parent until loop shutdown.
@@ -439,7 +440,8 @@ a released custom agent. Run the command probe on real filesystem input.
 Use the native codec, network, system and terminal groups for direct
 provider behavior on both hosts. Run the SDK checks for both host
 selections. Launch a worker with a replacement environment on a user-local
-runtime and verify its first environment read, argument vector and messages.
+runtime. Verify the executable, argument vector, parent identity, messages
+and the environment seen by the worker and its own ordinary child.
 Exercise absent, empty and explicitly supplied runtime roots.
 Independently verify release stamps, versions, binary and
 licence digests and architecture before packing.
