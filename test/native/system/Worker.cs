@@ -216,11 +216,35 @@ internal sealed class WorkerProbe : SynchronizationContext, IServiceProvider
         Require(W.roomCount() == 0, "rooms retained");
     }
 
-    private static void Child()
+    private static void WorkerEnvironment()
+    {
+        var args = process.programArguments();
+        Require(args.Length == 5 && args[0] == args[2] && args[1] == args[3], "worker argv");
+        Require(process.executablePath() == args[0], "worker executable");
+        var expected = args[4];
+        if (expected == "inherit") return;
+        string? root = expected == "absent" ? null : expected;
+        Require(system_context.variable("DOTNET_ROOT") == root, "worker runtime root");
+        Require(process.environmentNames().Length == (root is null ? 0 : 1), "worker environment");
+
+        var plan = P.prepare("/usr/bin/env", [], null);
+        P.configure(plan, "ignore", "pipe", "pipe", false);
+        var child = P.startChild(plan, "", 4096, 9);
+        P.collectSync(child, [], 5000);
+        Require(P.status(child) == 0, "worker child failed");
+        var output = System.Text.Encoding.UTF8.GetString(P.collect(child, 1));
+        Require(output == (root is null ? "" : "DOTNET_ROOT=" + root + "\n"), "worker child env " + output);
+        if (expected == "absent") Child("nested");
+    }
+
+    private static void Child(string root)
     {
         var sender = W.pair(8, 9);
         var inherited = W.partner(sender);
-        var plan = P.prepare(Environment.ProcessPath!, [], null);
+        var file = process.programArguments()[1];
+        var plan = P.prepare(file, [process.executablePath(), file, root], null);
+        if (root != "inherit")
+            P.useEnvironment(plan, root == "absent" ? [] : ["DOTNET_ROOT=" + root]);
         P.configure(plan, "ignore", "inherit", "inherit", false);
         W.inherited(plan, inherited);
         var child = P.startChild(plan, "", 0, 9);
@@ -242,6 +266,7 @@ internal sealed class WorkerProbe : SynchronizationContext, IServiceProvider
         {
             if (system_context.workerIdentity() != 0)
             {
+                WorkerEnvironment();
                 var port = W.parentHandle(system_context.takeWorkerChannel(), 10)!;
                 Require(W.dataKind() == 2 && W.dataBytes().AsSpan().SequenceEqual(new byte[] { 10, 20 }), "worker data");
                 Require(W.parentHandle(system_context.takeWorkerChannel(), 11) == port, "second parent");
@@ -260,7 +285,10 @@ internal sealed class WorkerProbe : SynchronizationContext, IServiceProvider
             Reclaim();
             ClosedSender();
             Broadcast();
-            Child();
+            Child("inherit");
+            Child("absent");
+            Child("");
+            Child("/requested/root");
             Console.WriteLine("worker ports passed");
         }
         finally

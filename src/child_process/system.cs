@@ -25,7 +25,7 @@ public static partial class @child_process_system
     private static partial nint write(int fd, ReadOnlySpan<byte> data, nuint size);
     public sealed class NativePlan
     {
-        internal readonly string File;
+        internal string File => Arguments[0];
         internal readonly List<string> Arguments;
         internal readonly string? Cwd;
         internal string[] Modes = ["pipe", "pipe", "pipe"];
@@ -36,7 +36,6 @@ public static partial class @child_process_system
         {
             if (file.Length == 0 || file.Contains('\0') || cwd?.Contains('\0') == true)
                 throw new ArgumentException("ERR_INVALID_ARG_VALUE: Invalid executable or directory");
-            File = file;
             Cwd = cwd;
             Arguments = [file];
             foreach (string arg in args)

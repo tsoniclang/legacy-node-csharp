@@ -20,6 +20,7 @@ public static partial class @process
     public static string[] programArguments()
     {
         var args = Environment.GetCommandLineArgs();
+        if (WorkerIdentity.HasManagedEntry(args)) return args[2..];
         return [Environment.ProcessPath ?? args[0], .. args];
     }
     public static int? programStatus() => status;
@@ -40,7 +41,12 @@ public static partial class @process
         if (path.Contains('\0')) throw new ArgumentException("ERR_INVALID_ARG_VALUE: NUL in path");
         if (chdir(path) != 0) throw HostError.Failure(Marshal.GetLastPInvokeError(), "chdir");
     }
-    public static string executablePath() => Environment.ProcessPath ?? throw new InvalidOperationException("Process path is unavailable");
+    public static string executablePath()
+    {
+        var args = Environment.GetCommandLineArgs();
+        if (WorkerIdentity.HasManagedEntry(args)) return args[2];
+        return Environment.ProcessPath ?? throw new InvalidOperationException("Process path is unavailable");
+    }
     public static string[] environmentNames() => ProcessEnvironment.Names();
     public static void setVariable(string name, string value) => ProcessEnvironment.Change(name, value);
     public static void unsetVariable(string name) => ProcessEnvironment.Change(name, null);

@@ -141,6 +141,7 @@ public static partial class @worker_threads_native
 
     public static void inherited(Plan plan, MessagePortHandle sender)
     {
+        WorkerIdentity.SelectHost(plan);
         plan.Channel = WorkerTransport.Number(sender.Wire.Open());
         var env = plan.Environment is null ? ProcessEnvironment.Snapshot().Select(x => x.Key + "=" + x.Value).ToList() : new List<string>(plan.Environment);
         env.Add("TSONIC_PARENT_PID=" + Environment.ProcessId);
