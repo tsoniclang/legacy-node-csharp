@@ -55,9 +55,15 @@ public static class FileProbe
             try
             {
                 fs.writeText(file, "watch", true);
-                await fs_inotify.watchReady(watch).WaitAsync(TimeSpan.FromSeconds(3));
-                if (fs_inotify.watchNext(watch) == null || fs_inotify.watchName(watch) != "one")
-                    throw new Exception("watch");
+                // Darwin can still deliver changes for the names created by CheckOrder.
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while (true)
+                {
+                    var remaining = TimeSpan.FromSeconds(3) - elapsed.Elapsed;
+                    if (remaining <= TimeSpan.Zero) throw new TimeoutException("No watch event for one");
+                    await fs_inotify.watchReady(watch).WaitAsync(remaining);
+                    if (fs_inotify.watchNext(watch) != null && fs_inotify.watchName(watch) == "one") break;
+                }
             }
             finally { fs_inotify.watchClose(watch); }
             fs.makeLink(".", Path.Combine(root, "loop"));
