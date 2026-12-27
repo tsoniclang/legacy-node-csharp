@@ -257,7 +257,7 @@
         ]
     },
     "globals-csharp": {
-        "commit": "633ea4a16adbd0a4c166b65a9882f101a760ca61",
+        "commit": "ed34f36cb346b611ac56fe1b7e05988302f0015f",
         "files": [
             "native/releases.json",
             "src/crypto/evp.cs",
