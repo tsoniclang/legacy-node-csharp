@@ -189,7 +189,7 @@ pin against its exact revision, independently of the current checkout.
 | `src/system/context.cs` | Read the working directory, environment and worker context. |
 | `src/system/environment.cs` | Synchronize environment access and produce child snapshots. |
 | `src/system/host.cs` | Expose host selection, error names and signal constants. |
-| `src/system/worker.cs` | Verify worker parent identity and take the inherited channel once. |
+| `src/system/worker.cs` | Own worker startup metadata, verify parent identity and take the inherited channel once. |
 | `src/text/base64.cs` | Convert byte arrays to and from base64. |
 | `src/text/join.cs` | Join byte spans with checked lengths. |
 | `src/timers.cs` | Arm, refresh and cancel program callbacks. |
@@ -339,6 +339,19 @@ error, exit and one deadline through collection. Reaping cannot discard
 captured output. On timeout or overflow interrupt only the collector's
 pipes. A transferred stream keeps its own pipe.
 
+A worker using the shared .NET runtime must locate the parent's running
+installation even when the worker replaces its environment. Resolve the
+installation from the loaded runtime in the native worker provider. Give
+the app host the architecture-specific .NET root for startup only. Carry
+the displaced value, including the distinction between missing and empty,
+in the private worker launch metadata. Keep the file, arguments and
+message protocol unchanged. A self-contained program needs no locator.
+
+Before the first program environment read or child snapshot, expose the
+requested environment with its original root value and no startup metadata.
+A nested worker selects the running installation independently. Keep the
+ordinary child process path and the parent's environment unchanged.
+
 Validate the inherited worker channel against both the peer and actual
 parent, then take it once. Observe the parent until loop shutdown.
 Deliver initial worker data before messages. Keep one reader, one writer
@@ -425,7 +438,10 @@ a released custom agent. Run the command probe on real filesystem input.
 
 Use the native codec, network, system and terminal groups for direct
 provider behavior on both hosts. Run the SDK checks for both host
-selections. Independently verify release stamps, versions, binary and
+selections. Launch a worker with a replacement environment on a user-local
+runtime and verify its first environment read, argument vector and messages.
+Exercise absent, empty and explicitly supplied runtime roots.
+Independently verify release stamps, versions, binary and
 licence digests and architecture before packing.
 
 ### Paired measurements
