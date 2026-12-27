@@ -213,11 +213,11 @@ pin against its exact revision, independently of the current checkout.
 
 | File | Responsibility |
 | --- | --- |
-| `test/Command.cs` | Exercise command paths, symlinks, program arguments and file data. |
+| `test/support/Command.cs` | Exercise command paths, symlinks, program arguments and file data. |
 | `test/cost/http.cs` | Measure direct HTTP operations with paired inputs. |
 | `test/cost/node.cs` | Measure direct Node operations with paired inputs. |
-| `test/limits/Program.cs` | Parse both host selections and enforce signature and method limits. |
-| `test/limits/limits.csproj` | Select the installed SDK parser for the limits check. |
+| `test/architecture/limits/Program.cs` | Parse both host selections and enforce signature and method limits. |
+| `test/architecture/limits/limits.csproj` | Select the installed SDK parser for the limits check. |
 | `test/native/codecs/Crypto.cs` | Exercise cipher, key and derivation operations. |
 | `test/native/codecs/CryptoHash.cs` | Exercise digest updates and finalization. |
 | `test/native/codecs/Zlib.cs` | Exercise block processing, output limits and codec completion. |
@@ -249,8 +249,8 @@ pin against its exact revision, independently of the current checkout.
 | `test/native/system/WriteFailure.cs` | Check write errors and retained stream state. |
 | `test/native/terminal/readline.cs` | Exercise line editing and measured columns. |
 | `test/native/terminal/util.cs` | Exercise legacy text conversion. |
-| `test/package.mjs` | Verify native release stamps, licences and architecture. |
-| `test/structure.mjs` | Check pins, namespaces, module units and the file inventory. |
+| `test/architecture/package.mjs` | Verify native release stamps, licences and architecture. |
+| `test/architecture/structure.mjs` | Check pins, namespaces, module units and the file inventory. |
 
 ## 3. Native rules
 
