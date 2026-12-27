@@ -12,11 +12,11 @@ internal static partial class Descriptors
     [LibraryImport("libc", SetLastError = true)]
     private static partial int ioctl(int fd, nuint command);
     [LibraryImport("System.Native", EntryPoint = "SystemNative_FcntlSetIsNonBlocking", SetLastError = true)]
-    private static partial int NonBlocking(nint fd, int enabled);
+    private static partial int NonBlocking(SafeHandle fd, int enabled);
 
     internal static void SetNonBlocking(SafeHandle handle)
     {
-        if (NonBlocking(handle.DangerousGetHandle(), 1) != 0)
+        if (NonBlocking(handle, 1) != 0)
             throw HostError.Failure(Marshal.GetLastPInvokeError(), "set nonblocking");
     }
 

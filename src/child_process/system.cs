@@ -14,7 +14,7 @@ public static partial class @child_process_system
     [LibraryImport("libc", SetLastError = true)]
     private static partial int pidfd_open(int pid, uint flags);
     [LibraryImport("libc", SetLastError = true)]
-    private static partial int pidfd_send_signal(int fd, int signal, nint info, uint flags);
+    private static partial int pidfd_send_signal(SafeFileHandle fd, int signal, nint info, uint flags);
     [LibraryImport("libc", SetLastError = true)]
     private static partial int kill(int pid, int signal);
     [LibraryImport("libc", SetLastError = true)]
@@ -212,7 +212,7 @@ public static partial class @child_process_system
         var monitor = c.Monitor;
         if (monitor is null)
             return false;
-        int rc = OperatingSystem.IsMacOS() ? kill(c.Pid, signal) : pidfd_send_signal((int)monitor.DangerousGetHandle(), signal, 0, 0);
+        int rc = OperatingSystem.IsMacOS() ? kill(c.Pid, signal) : pidfd_send_signal(monitor, signal, 0, 0);
         if (rc < 0)
         {
             int code = Marshal.GetLastPInvokeError();
