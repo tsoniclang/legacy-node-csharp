@@ -389,6 +389,10 @@ connection from an older generation. Retain global agents through loop
 shutdown. Managers and leases own custom agents. Timer and shutdown
 references to idle pools are weak.
 
+An HTTP/2 session closing its own socket ends a pending receive quietly.
+Other readers still report premature closure. Check the session state
+after the read before feeding received data or handling peer EOF.
+
 nghttp2 callbacks may only copy fields or payload into ordered events.
 Release the session before freeing its callback context. Return
 connection credit after input processing and stream credit as the
