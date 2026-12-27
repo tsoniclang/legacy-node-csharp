@@ -1,0 +1,5 @@
+.temp/
+obj/
+bin/
+
+runtimes/

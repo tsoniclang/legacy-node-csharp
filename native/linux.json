@@ -1,0 +1,14 @@
+[
+  {
+    "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.27-3ubuntu1_amd64.deb",
+    "sha256": "1e1eb86fd646aa68f7144ec692b837b6b352d215880c6a2d0c92c19d36938427"
+  },
+  {
+    "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6-dev_2.27-3ubuntu1_amd64.deb",
+    "sha256": "e426c70a940a7d0c5c95823a5fd01f26bd8bcb08d109df2f8c96c439da8dc440"
+  },
+  {
+    "url": "https://archive.ubuntu.com/ubuntu/pool/main/l/linux/linux-libc-dev_4.15.0-20.21_amd64.deb",
+    "sha256": "4a73fc5ea2d0284e9c9c84cba68cbe5880505afbae0a3201c65c336daf8f8239"
+  }
+]
