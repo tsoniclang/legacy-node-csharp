@@ -16,7 +16,14 @@ The [CLR string limit](https://github.com/dotnet/runtime/blob/main/src/libraries
 
 ## Paths and program context
 
-Use the portable POSIX and Windows path algorithms. Working directory is a live process property. Environment reads and child snapshots share one locked table. A worker checks both the peer process of its inherited socket and the actual parent before taking the channel once. Process.WaitForExitAsync watches that parent until the program loop ends.
+Keep the portable POSIX and Windows root and suffix rules. Both use
+path_lexical.reduced to compact slash-separated components on UTF-16 units.
+The output never exceeds the input. Reuse unchanged text, use stack space
+up to 256 units and return larger rented buffers on every exit. Buffer.from
+uses text.toBytes for UTF-8, including its aliases and the empty encoding.
+Other encodings keep the provider's scalar and byte rules.
+
+Working directory is a live process property. Environment reads and child snapshots share one locked table. A worker checks both the peer process of its inherited socket and the actual parent before taking the channel once. Process.WaitForExitAsync watches that parent until the program loop ends.
 
 Use fixed-argument interop. On Apple silicon a C variadic argument goes on the stack, so a fixed .NET signature may only call such a function when the variable part is empty.
 

@@ -56,7 +56,10 @@ export class Buffer {
     }
 
     static from(text: string, encoding: string): uint8[] {
-        return encodeText(text, encoding.isEmpty ? "utf8" : normalizeEncoding(encoding));
+        if (encoding.isEmpty || encoding === "utf8" || encoding === "utf-8") return text.toBytes();
+        const name = normalizeEncoding(encoding);
+        if (name === "utf8") return text.toBytes();
+        return encodeText(text, name);
     }
 }
 
