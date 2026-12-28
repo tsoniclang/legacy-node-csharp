@@ -250,6 +250,8 @@ pin against its exact revision, independently of the current checkout.
 | `test/native/terminal/readline.cs` | Exercise line editing and measured columns. |
 | `test/native/terminal/util.cs` | Exercise legacy text conversion. |
 | `test/architecture/package.mjs` | Verify native release stamps, licences and architecture. |
+| `test/architecture/native/approved.tsv` | Record exact source approvals and their reasons. |
+| `test/architecture/native/remaining.tsv` | Freeze the unapproved source inventory. |
 | `test/architecture/structure.mjs` | Check pins, namespaces, module units and the file inventory. |
 
 ## 3. Native rules
@@ -438,6 +440,12 @@ the failing operation and missing file in the error.
 ## 6. Tests
 
 ### Source and dependency checks
+
+Use the shared source check in `libs/test/architecture/native.mjs`.
+Run `npm run check:native` with the libraries repository next to this
+one or set `TSONIC_LIBS` to that checkout. Freeze unapproved content by
+digest and line count. Never admit a new entry in the replacement list.
+The publication check rejects remaining files shipped by this package.
 
 Run the native source check from the architecture test. Inventory tracked
 and unignored new files across the repository, including tests. Compare
