@@ -62,20 +62,19 @@ public static class performance_clock
         internal NativeEntries Pending = new();
         internal readonly HashSet<string> Kinds = [];
         internal bool? Single;
-        internal Kept<Action>? Handler;
+        internal (SynchronizationContext Loop, Kept<Action> Handler)? Registration;
         internal CancellationTokenRegistration Shutdown;
         private bool scheduled;
 
         internal void Append(Entry entry)
         {
             Pending.Items.Add(entry);
-            if (scheduled || Handler == null) return;
-            var loop = ProgramDispatch.Current;
+            if (scheduled || Registration is not { } registration) return;
             scheduled = true;
-            loop.Post(_ =>
+            registration.Loop.Post(_ =>
             {
                 scheduled = false;
-                if (Pending.Items.Count != 0) Handler?.Call(static call => call());
+                if (Pending.Items.Count != 0) Registration?.Handler.Call(static call => call());
             }, null);
         }
     }
@@ -83,8 +82,9 @@ public static class performance_clock
     public static NativeObserver nativeObserver() => new();
     public static void nativeRegister(NativeObserver observer, Action handler)
     {
-        observer.Handler = new(handler);
-        observer.Shutdown = ProgramDispatch.End(ProgramDispatch.Current).Register(() => nativeEnd(observer));
+        var loop = ProgramDispatch.Current;
+        observer.Registration = (loop, new Kept<Action>(handler));
+        observer.Shutdown = ProgramDispatch.End(loop).Register(() => nativeEnd(observer));
     }
 
     public static void nativeObserve(NativeObserver observer, ReadOnlySpan<string> types, bool single, bool buffered)
@@ -123,8 +123,8 @@ public static class performance_clock
     {
         nativeDisconnect(observer);
         observer.Shutdown.Unregister();
-        var handler = observer.Handler;
-        observer.Handler = null;
+        var handler = observer.Registration?.Handler;
+        observer.Registration = null;
         handler?.End();
     }
 }
