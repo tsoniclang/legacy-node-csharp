@@ -14,7 +14,9 @@
     "runtimes"
   ],
   "scripts": {
-    "check:structure": "node test/architecture/structure.mjs && dotnet run --project test/architecture/limits",
+    "check:native": "node test/architecture/native-files.test.mjs",
+    "prepublishOnly": "node test/architecture/native-files.test.mjs --publish",
+    "check:structure": "node test/architecture/native-files.test.mjs && node test/architecture/structure.mjs && dotnet run --project test/architecture/limits",
     "prepack": "node test/architecture/package.mjs",
     "build:native": "node native/build.mjs"
   }

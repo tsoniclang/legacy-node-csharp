@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const root = resolve(import.meta.dirname, "../..");
+const compiler = process.env.TSONIC_ROOT ?? join(root, "../tsonic");
+const moduleFile = join(compiler, "test/architecture/native-files.mjs");
+const { checkNativeFiles } = await import(pathToFileURL(moduleFile).href);
+
+const approved = [];
+// Frozen unapproved source. Retire a row with its file. Never add rows here.
+const remaining = [
+    ["src/buffer.cs", 143, "986a014789dc560cf471c9ed554dcf7b40de7e14cef72bc8c6cf56e09ef1a477"],
+    ["src/child_process/spawn.cs", 246, "4c5c0170fd1366fcc7e1009a9a53d54e749288b6e88a83614dd08a8fa9e1c816"],
+    ["src/child_process/stream.cs", 13, "0fb83ec8108879d85b55fb1f653ffa38c07ae439526bb36404209296a6158d5c"],
+    ["src/child_process/system.cs", 424, "049e95fe19d6f7ff511b6b23444eb4e932c65c23c887220b9ff61eb1e0e00e1b"],
+    ["src/console/state.cs", 26, "02e76db13f068f1e45df29647c0e5912c6aa1667a856855a3207d0dea0c68c3d"],
+    ["src/crypto/derivation.cs", 161, "8f3403bde5b28a98f06a697df2c4ef7d1058884f1353004dc64c4d7bfdd91169"],
+    ["src/crypto/evp.cs", 549, "08b3e67b58bd632c77b9983b5c97ccce3b5efa8391da1790a9c0c37a892eb640"],
+    ["src/crypto/evp_native.cs", 68, "605d8e5ad80e80dcd11ae24ff1bf0c98cbecdd6cca66b989604200520b14679c"],
+    ["src/crypto/evp_sign.cs", 56, "641e75314172315af0bf6bf27e27d5391b115849475cafd60c636c99325764fb"],
+    ["src/crypto/hash.cs", 68, "c2ca9a3e07a288b81ec31b3ae48c125111a6c983779168b1b0eb31684231217a"],
+    ["src/crypto/keys.cs", 152, "8c551246245bb2b65bc8324f4dc5af4f99173ae6c475444ecd3e0efd390aec6a"],
+    ["src/crypto/native.cs", 34, "7081d3b8cd392d09750b79e39f5fa0daf390507eae9199175021f6fecd6a9728"],
+    ["src/crypto/openssl_hash.cs", 205, "58dc7b0e424e267fa7e441f942764844830c5de39934364349efa1b36bd4738a"],
+    ["src/crypto/random.cs", 34, "0b4cf70bc0234c48f876b9aebd595a02f0a2e85c262583f25961f387d794570d"],
+    ["src/crypto/sign.cs", 87, "3dc381c4b3cc0d7e0db122a64a61a505bdfa97019e39f5ff232c493aecfddfda"],
+    ["src/crypto/state.cs", 82, "7b785a6f8f27d0873d86cd8c4e5bb3c1f13a0fa07a65543fdfc91436bf9b7dee"],
+    ["src/crypto/transform.cs", 160, "8bffe938ba10851454899cb2d6393a018ffbe3762c3a450b2dd088c26132dbc5"],
+    ["src/dns/cares.cs", 95, "5dd34aa3a3a4258612aeceadcf61629347ff1e6249b04d32687abb048165feda"],
+    ["src/dns/native.cs", 290, "a47865ca4fa1ebd8108c4abb4aad5700976af9d9d6f227fe9a24c03a370d440a"],
+    ["src/dns/pump.cs", 41, "151f06d89ca0f6e631f43c2dcf70113dcee336479d88d9fc29b616904374479d"],
+    ["src/events/registry.cs", 159, "5ad68b34de26fed47e496050598f9cbbdc87428bdf13a1e713bcb7b67294cbbd"],
+    ["src/events/signals.cs", 93, "ab7b23fada1a2a95b7d9c79f86c72bae6deeffabf1c6363cb228baea7f931c77"],
+    ["src/events/terminal.cs", 49, "1cbad14ed4fcb552b5be10a0b1e674ecf0a71382e1f82ee3fc04c2b591a9af2f"],
+    ["src/events/transport.cs", 34, "49c0cb3e12d3b67ee361ff6769e83c2a7a6b8a6b721bdaa48d4accfd77d7d6df"],
+    ["src/events/wake.cs", 30, "4fbb1ae0e8cca818c991989dbd740d6dd5957ecb94cbe2a4a18e0744e2df0144"],
+    ["src/events/warning.cs", 26, "48d7e2d6ac83cde1b0797ca2698b533f689419e3909a1e4c87c9b4fbe63382a7"],
+    ["src/fs.cs", 238, "49bd669fe69fcd98fadf373fec75acf19692e554014a00b6b8e5b1fd5eb070a9"],
+    ["src/fs/copy.cs", 110, "78857db0f78871785b79598d7ebec21ab7d47d7e36e052d9222c9576d57cb841"],
+    ["src/fs/directory.cs", 16, "acbdc1be7d9b3f1673ec130ebdaa10170b36bb16da692e80747aaed935946f06"],
+    ["src/fs/extra.cs", 97, "eb945d71dfeac5350524c5b376c7f9333c21e9cb70d0e6ece9ec0d16fd70f1d5"],
+    ["src/fs/handle.cs", 255, "9c24e345b26fb5d0035d9843dbd977de015a9260469afa2a7743983e3d60763e"],
+    ["src/fs/inotify.cs", 190, "c96b66635a51bc1c8212c0b3dedf302aeb9b079e90a4d65b5775b9be72f75a00"],
+    ["src/fs/promises.cs", 33, "b313cd43808030131a5580dead230e8cb305486876543d9526dd9565dd599f6c"],
+    ["src/fs/remove.cs", 150, "fa69216b978e5a655efed26238f779dd7735eaca3a0fcd2707299a5b1dce44c0"],
+    ["src/http/clock.cs", 20, "4d51df180340192ed0a9080c68f693e636c0e5dd6a0c076d5bdeaaf2e0636af2"],
+    ["src/http/pool.cs", 50, "0ef4636ca2c029db919e75d8b5d623121c3fd3b19daf589a4dc034d8a6ba3c71"],
+    ["src/http2/engine.cs", 205, "114f44ad9d448091437a4dd06b4bbbf94df7aa1678360222fd26325d54d48f4b"],
+    ["src/http2/frames.cs", 78, "227f6f2affbfdb598113f2f586f4ac1e1355e01eae47351387ec1b90d595f90e"],
+    ["src/http2/nghttp2.cs", 72, "df59b6e523f7782fb6d92749546bc2393743fa2a1036468511ac398f1fc79ad7"],
+    ["src/intl/icu.cs", 72, "df76e4cb61735551f5d533923d3b2d86eb144e3a1901fcc00e2fef3b5826ae72"],
+    ["src/net/options.cs", 12, "cc71640f134e02db21937dc1ab8e3bbb68c7e69d19a3de46796703d69f7368aa"],
+    ["src/network/address.cs", 163, "dad451cd8b58bf8fcf42c96fbba03e8e00c9a3e4ab32b5b10cd72e6d376e1adb"],
+    ["src/network/context.cs", 174, "44dd6472b7e9a91f0463e92aede365fb6fb73ebd4bd49eb82b136173165251a1"],
+    ["src/network/framing.cs", 13, "230f31f319f6440edc627582ac9bfd417de758a0610462cb2b8eed71c05934ec"],
+    ["src/network/options.cs", 133, "23b1e69a07f07656b4e3edabd2b2ed295f46888ddb9fbaa3d70b7e01bb396c70"],
+    ["src/network/path.cs", 75, "2015fdb26b9a664fd72a2f3bbe2ebb56e901cd67908840ac48f83427bce1a2a4"],
+    ["src/network/pool.cs", 148, "ecd2fcf2207c7614d6a5bdcd77ea1ac367503a4c1b059793c7388e35c09fa8dc"],
+    ["src/network/socket.cs", 325, "fbd1a44e9b7defb1f23aef139beae39d40f7b1acb4deac2f0c50ffbe61833e4f"],
+    ["src/network/tls.cs", 225, "484717911ff3124c8f0696b0f046702878ca5eab228e88303f8ff77a2ef84d4d"],
+    ["src/os.cs", 312, "58c3d61c288621c2c678940e25220f75772fc98b50e9d5de4c3b5a50b7ea74ad"],
+    ["src/path/lexical.cs", 61, "a5aff1e04ff56651cf7c36e552234b1f0ed4c29ef88bd9d7771ce5a417ddaa4b"],
+    ["src/perf_hooks/samples.cs", 152, "dd0ffb2f7c13689d420754a1c3e89bb6fe4fc8b2c553c3d62c746e717dd4459c"],
+    ["src/performance/clock.cs", 130, "fae4f287640043b15c533339c07986e615e26439fde6038337251114af79452a"],
+    ["src/process.cs", 80, "a3a8545a8b143cd83b3180800181d1c8c0efd5e1d7f46c3458c3855616a490bf"],
+    ["src/process/accounts.cs", 88, "42658f988843320d0c9992e4e585152d5d4795f724caaba3f349a5b3e7993e8a"],
+    ["src/process/cgroup.cs", 79, "b97ed4052a1f3715f143b72dd66198f92cd89a020a429dcd7a1cae2cb1b9388c"],
+    ["src/process/metrics.cs", 110, "ead0bf8de3b4f70409a5e5322727f21672e50c02276f7649bb2ba7e8ce87e49e"],
+    ["src/process/native.cs", 44, "cfb44d30c554f852ae4980e23f3eea1672c25efd604b2bbb0b78230a0fb5ffca"],
+    ["src/process/title.cs", 40, "afdf6af24b87f64905f7deb0f2ecce1e267020ef1c33547b95b05b60038ddcae"],
+    ["src/readline/edit.cs", 220, "dbb309d9db12b46996169bdf21845928052ea427df1da38bdf6fabb04169ee8c"],
+    ["src/readline/platform.cs", 142, "914127c24b7e11093954d2f1752b23778bdc6b330abba6729f524b5301bb19e2"],
+    ["src/stream.cs", 30, "c9aeb5413f05869d3d4fee1cd8945f1830bcd0821a6a363c8ff56965964989a9"],
+    ["src/stream/native.cs", 226, "3c6d260c139dd6a36132a76c2befba485c81bf2008b090fdd2d247791cf36bc4"],
+    ["src/stream/readiness.cs", 23, "0240fd7beb76963896ba4ee98d9c73da101c7db84ddff7d3b7e66c7fdf756dba"],
+    ["src/streams/compression.cs", 243, "29f08047b08d6c0136a356acc82a5407e0ba9278fa189437a1493c1f010e158b"],
+    ["src/streams/input.cs", 24, "e14d4e376536b6b6677a47d2bbdb24bd307ccef28c26f9b1947dae5e6e311272"],
+    ["src/string_decoder.cs", 76, "8d1a9ab6ab4ed5e1cd1f6814671f9d17b015c8f853395d5f123f899fb33c5a21"],
+    ["src/system/Bundled.cs", 33, "ab587cc9bd499edf79fac49f636e31b6b95027c260359c15378865452d157dab"],
+    ["src/system/DarwinQueue.cs", 74, "abd4e7be6a779e01bf6ba244baeb8c05dd0115d07c3a321f06e2c72b9466669a"],
+    ["src/system/DescriptorWait.cs", 273, "72292c135189e669a6d3fde12eeddfb377e5755f40ffcc69fde09bed70b8772f"],
+    ["src/system/Descriptors.cs", 69, "8a45d8d43c232a2c34a5e6d87e4ac3633fc52b44febb8e0ccd1a5d1663c2ee33"],
+    ["src/system/Dispatch.cs", 14, "8be61b525e010497df3484269c19796bec2bab74457b93f29cf5f36817ee860d"],
+    ["src/system/HostError.cs", 105, "b2b8f554fd03734a27e7558d63261bc298be2f4bb0a06e6500afefb0fa84504b"],
+    ["src/system/Kept.cs", 36, "f142367638f2d9c088e7d0f41a7f0e1e787a6ef3dccd8684b2a7905f940d7fe8"],
+    ["src/system/context.cs", 10, "53313efb51a49dc9b13299b5c825a4d575d4634e8d6a1121857d82b666a44b21"],
+    ["src/system/environment.cs", 43, "d7afc9595cba60343898f05e61d085ed38027d088b8ed71ea1d27a828b4475bb"],
+    ["src/system/host.cs", 39, "ddeaa6d64c2f42b8461e3b1a60eeca35f42eead9950bddac33a0f447b147e659"],
+    ["src/system/worker.cs", 137, "4e6608ba3403e0c533d02ebd15163829e4e386f03e5f12e60b4f922918f610b8"],
+    ["src/text/base64.cs", 62, "83fb2e7a6ea8969fd874ae653d2253a163302955b282e0e90b80022bfa85549d"],
+    ["src/text/join.cs", 24, "7b838229b5684fd3a2d802fca98aac3614d211c710351dc7924b1766669cb97a"],
+    ["src/timers.cs", 22, "cc7ad0d81fc4a465c289b6d8a90554b020b912aacc486b41e5ce9d7049cddb12"],
+    ["src/timers/handles.cs", 116, "0fcae3373a6480b0ff314493a638876ee4ffc5bf02cdb1442d131f6322f66a99"],
+    ["src/timers/tokens.cs", 17, "ce6b73e9403f0ad868fa45c9562967f8b876502934daf7675302ad76bd9c5400"],
+    ["src/timers/wait.cs", 71, "0ae0580519568ee9a813e092206d9198403759f82a112206a033a0048ea1cbfd"],
+    ["src/tls.cs", 53, "4d0816cc66df4cefb565f523abafe9af0272f31fd92f2e7a8f4c700bca9facd5"],
+    ["src/tls/handles.cs", 11, "2cc6e1d58ada000f3ac11f92f0a2039cc736a88fff7b9de8ac4123cb20a6d3e0"],
+    ["src/tls/peer.cs", 95, "9ef861e8c7e9c47985c75628a9764b83ce988252cc449d4cbe9df7cced934a41"],
+    ["src/url/host.cs", 50, "014d12edf621d29ee9cf1a7bd43c0acc4d7707e065a5316d35771e0aa6688cf5"],
+    ["src/url/params.cs", 88, "a247519c28a1bbd000b7e5bb26eb415c8168c7600568ceb7c15045c9f9da7a6a"],
+    ["src/util/decoder.cs", 141, "638629c5eb6356192689668bf3533982e14f4a14b014b08e9b9f1feed065096e"],
+    ["src/worker_threads/endpoint.cs", 140, "b66018922687cd3ab08ef1001ff030e7bf767b69d36451932e80d18261ba4a3c"],
+    ["src/worker_threads/frames.cs", 308, "564f97713a66bfcc158970a8e29a7d0ac764fe5f6a65ddc7e75e5e352eb33693"],
+    ["src/worker_threads/native.cs", 263, "57f6abcfdb7b5d01ae191f08921bab650c320d60e9bbf4f29d4c5a5dec5e5b27"],
+    ["src/worker_threads/transport.cs", 287, "a53071a1da318ddd2ec9fee1ae1fdfec6b54191c15fa3ce2bbf9323f73d0d785"],
+    ["src/zlib/filters.cs", 130, "6797028825d7cc24984e4fd623b83888180d09349ad3dd7187cf26f079ec2a53"],
+    ["src/zlib/native.cs", 116, "db14082ec58e6a262d8f03ca5b50668202123b155a97c7a63c78720ac07af181"],
+    ["test/architecture/limits/Program.cs", 58, "10ce3d4b9f55254f2811f013b173269fd824149e60fc13a7971a55690bc75b46"],
+    ["test/cost/http.cs", 37, "21a5ff1c64fa45855d175892fdfb24ef2e9018ae715d94a1ccfcd22561ba5df5"],
+    ["test/cost/node.cs", 179, "86c41e5df78ef838926ee2a2efd1981dcb57e7c90ec0b41501d7e8fbbc57201f"],
+    ["test/native/codecs/Crypto.cs", 115, "9460d0d2f333348d49769f7b92c13bdf220cde47855abffdf86b4eee8cf0f64e"],
+    ["test/native/codecs/CryptoHash.cs", 72, "db9bd98da0f4d01320d4d29c5080b597674f6ee42c6d245ca660c82ba68d1fb8"],
+    ["test/native/codecs/Zlib.cs", 97, "6093a8c9cf628c60bf5c6a6cb340ea78245920955bce473bc980f9ba5cb3254c"],
+    ["test/native/codecs/buffer.cs", 20, "f8659efa6a74c017acba50b57f44e60dd6f0a4d25532285c6f3e0cd0b034d4c0"],
+    ["test/native/codecs/string_decoder.cs", 21, "a5e87a088f67935d0120476c52c51a34e9d27b09140f140b481b8e72e71fc5ad"],
+    ["test/native/network/Datagram.cs", 67, "fda3a4aa19761f09c64b2d3513d737c7cc01a191764a6ea1d470efe7aace0e02"],
+    ["test/native/network/DnsProbe.cs", 50, "e26874db879198e1d7bb5e0c53c07fefb48f7dd67b900cfa9d876f9400c44193"],
+    ["test/native/network/Http2.cs", 34, "6e7c60b3aecefa7887e405e386b72a2f4b032a63e54a32c774a5e78d117b9389"],
+    ["test/native/network/NetOptions.cs", 11, "49a842725e531d2520bac8c1334d0f4d650529498c9c14b9b60252d0629e7240"],
+    ["test/native/network/Network.cs", 139, "64cdfe891d31cdf6623f1b4d5662203726b0fff482e666b8744ee1f4168e8e86"],
+    ["test/native/network/Pool.cs", 63, "da590de1964346769827baa3fb8c589dd1b7601b6f4a335aef52e167bdcae817"],
+    ["test/native/network/Tls.cs", 148, "c13a75fcbd327c61c2005eba243eacc581fffa4f88cdf2db11dc65ec386f67dd"],
+    ["test/native/network/Url.cs", 21, "8cbe56ec7f42c98e2254f82f20b8973d1c88b596f737bc6c2c3054ef259d9d97"],
+    ["test/native/system/Child.cs", 74, "1789a831e6399b016057a29e0cd9bcd696aba16b47f94ea7da881e6fcf68bfc6"],
+    ["test/native/system/Environment.cs", 14, "cf7248004a498ea7cdc8ff35bb73ea6e8a74b5c6844cf0a7ea6fc4c53ace1bcb"],
+    ["test/native/system/FileErrors.cs", 67, "1ea2ca9fafa0b289ae6d1c2e0659e75396b13646bcf5cc9dc9762cf13b3b5f75"],
+    ["test/native/system/FileWatch.cs", 38, "b5c17ac510468cc11e378deebb4222ce065e7ab04a51e88b34c22987f5ab3eb2"],
+    ["test/native/system/Files.cs", 74, "fec445836b9b5332dd6916945c3de1ecfc09c9ae899cc92e6685354d80dbe49a"],
+    ["test/native/system/FilesFindings.cs", 62, "c8b93439533da31011e8ca2344cdfd276e089a647ef6a26963370bb5a548f697"],
+    ["test/native/system/Interrupt.cs", 52, "44128db4faed420ff1b652e57ac5d8f6c8cc89c48cc4d5b58e7d7fa6df3ba339"],
+    ["test/native/system/Listeners.cs", 108, "cac05eab0d62297886db9211f13972077dfea711e3cbebcb3386536aa9e5895a"],
+    ["test/native/system/OperatingSystem.cs", 22, "766a85849df17e83ac4aefc42c2cb8da483dbf25c120d13ae66b51cc8f160256"],
+    ["test/native/system/Paths.cs", 30, "1ca71d63cdb1759c7732b11487db7553788840b7407e6824057f991ae95c509f"],
+    ["test/native/system/PerfHooks.cs", 40, "471f3e2d14e9962fc4920ba6099f793de0fc21de58ff0fe0812028710567f60c"],
+    ["test/native/system/Standard.cs", 148, "3c2f9af27254ea43aae839dd97e1808a547a26a20c287f3fd6e506c01eebe07d"],
+    ["test/native/system/TimerWait.cs", 35, "364f84fd6e4418590ce4f5a88db6a27cfd517d94148d61050dd9dc1f2e1235ff"],
+    ["test/native/system/WatchOrder.cs", 25, "200b0d53db76c5a336d0ae62ef0ba02f9ee778ed64f17314a3aef8313a6530b4"],
+    ["test/native/system/Worker.cs", 301, "f37a599c3104bec56289f09d4a9d5bbf74c0e7dc07e328aade70fedd7098a9e6"],
+    ["test/native/system/WriteFailure.cs", 39, "4a3cd735707cc3028c8c05cd0416d010b3cf2d438c1a6d2678576e11cade14fb"],
+    ["test/native/terminal/readline.cs", 25, "0cfc44f27732ab28cfaeeb5c29cde8167d86ca402ada3297565744c3f34d2fbc"],
+    ["test/native/terminal/util.cs", 17, "51c92e6f1e408640f1ce2fbce6443dc412ec729b2a400f8e3d684e7a270ed604"],
+    ["test/support/Command.cs", 20, "4ac49519179c2875e9a8f60280a25de22d67b7118c755270ee133b765b2b8c95"],
+];
+
+checkNativeFiles(root, approved, remaining);
+if (process.argv.includes("--publish")) {
+    const folder = process.cwd();
+    const prefix = relative(root, folder);
+    assert(!prefix.startsWith(".."), "Run from the package being published");
+    const { files } = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
+    assert(Array.isArray(files) && files.length > 0, "Explicit package contents required");
+    const published = files.map(file => {
+        assert(/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_.-]+)*$/.test(file)
+            && !file.split("/").some(part => part === "." || part === ".."), "Expected an exact package path");
+        return join(prefix, file);
+    });
+    for (const [path] of remaining) {
+        assert(!published.some(file => path === file || path.startsWith(file + "/")),
+            "Unapproved native file in package " + path);
+    }
+}
