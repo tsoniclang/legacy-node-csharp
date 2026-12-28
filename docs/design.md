@@ -241,7 +241,7 @@ pin against its exact revision, independently of the current checkout.
 | `test/native/system/Listeners.cs` | Exercise registration and removal during delivery. |
 | `test/native/system/OperatingSystem.cs` | Check snapshots, host values and resource limits. |
 | `test/native/system/Paths.cs` | Check path dialects and reduced components. |
-| `test/native/system/PerfHooks.cs` | Check counters and delay samples. |
+| `test/native/system/PerfHooks.cs` | Check counters, delay samples and observer delivery when the current context changes. |
 | `test/native/system/Standard.cs` | Exercise standard descriptors and terminal state. |
 | `test/native/system/TimerWait.cs` | Check pending timers and cancellation. |
 | `test/native/system/WatchOrder.cs` | Check delivery order for queued filesystem events. |
@@ -278,6 +278,11 @@ the registration and wakes a pending reader. Flush warnings before
 `beforeExit` and restore terminal state during shutdown. A timer or
 descriptor can wake the program. Main and background work determine its
 lifetime. A timer handle shares cancellation and unread interval ticks.
+
+Each performance observer uses the program loop captured at registration
+for both delivery and shutdown. Recording can run on any thread. Post one
+notification per batch to the registered loop even if the current
+synchronization context changes. Preserve entry order within each batch.
 
 Start a poll thread and interrupt pipe on the first descriptor wait of
 the program. Append under the waiter lock and coalesce wake bytes.
