@@ -33,5 +33,5 @@ binaries when redistributing them. Keep the OpenSSL notice from
 Keep `globals-csharp` beside this repository.
 From `node-csharp`, run `npm run build:native` on each supported host with a C toolchain, make,
 pkg-config, Perl, curl and tar. Linux also needs GCC and dpkg-deb to unpack the checksummed build inputs in `native/linux.json`. The sysroot stays under `.temp`. Collect both runtime folders with the binaries and their JSON stamps before running
-`node test/package.mjs` in each repository. The release pins and checksums
+`node test/architecture/package.mjs` in each repository. The release pins and checksums
 are in `native/releases.json`. The generated binaries stay out of Git.

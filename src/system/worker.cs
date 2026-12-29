@@ -2,7 +2,10 @@ namespace tsonic.node_csharp;
 using System;
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
+using System.Reflection;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +21,34 @@ internal static partial class WorkerIdentity
     private static int channel = -1;
     private static int identity;
     private static CancellationTokenRegistration registration;
+
+    private const string ManagedEntry = "--tsonic-worker-entry";
+
+    [UnconditionalSuppressMessage("SingleFile", "IL3000",
+        Justification = "An embedded entry returns an empty location, which explicitly selects ordinary executable launch.")]
+    private static string? EntryFile() => Assembly.GetEntryAssembly()?.Location;
+
+    // An app host can depend on DOTNET_ROOT. Workers get their own environment.
+    internal static void SelectHost(child_process_system.NativePlan plan)
+    {
+        var runtime = new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory());
+        var shared = runtime.Parent?.Parent;
+        if (runtime.Parent?.Name != "Microsoft.NETCore.App" || shared?.Name != "shared" ||
+            shared.Parent is null) return;
+        var host = Path.Combine(shared.Parent.FullName, "dotnet");
+        var entry = EntryFile();
+        if (string.IsNullOrEmpty(entry) || !File.Exists(entry) || !File.Exists(host)) return;
+        string executable = process.executablePath();
+        string file = Path.GetFullPath(plan.File);
+        if (file != entry && (file != executable || executable == host)) return;
+
+        // Keep the caller's file and arguments after the host's private prefix.
+        plan.Arguments.InsertRange(0, [host, "exec", "--fx-version", runtime.Name, entry, ManagedEntry, executable]);
+    }
+
+    internal static bool HasManagedEntry(string[] args) =>
+        args.Length >= 4 && args[1] == ManagedEntry && args[0] == EntryFile() &&
+        Path.GetFileName(Environment.ProcessPath) == "dotnet" && Identity() != 0;
 
     private static int Peer(int descriptor)
     {

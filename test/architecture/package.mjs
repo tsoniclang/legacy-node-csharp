@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
-const root = new URL("../", import.meta.url);
+const root = new URL("../../", import.meta.url);
 const bytes = path => readFileSync(new URL(path, root));
 const digest = data => createHash("sha256").update(data).digest("hex");
 const releases = JSON.parse(bytes("native/releases.json"));

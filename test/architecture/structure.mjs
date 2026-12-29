@@ -3,15 +3,29 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const root = new URL("../", import.meta.url);
+const root = new URL("../../", import.meta.url);
 const bytes = file => readFileSync(new URL(file, root));
 const manifest = JSON.parse(bytes("tsonic.json"));
 assert(["js:", "node:"].includes(manifest.name));
 const provider = manifest.name === "js:" ? "globals" : "node";
 const namespaceLine = "namespace tsonic." + provider + "_csharp;\n";
 const pinned = JSON.parse(bytes("form.json"));
-const files = readdirSync(new URL("src/", root), { recursive: true, withFileTypes: true })
-    .filter(f => f.isFile()).map(f => f.parentPath.slice(fileURLToPath(root).length).replace(/\/$/, "") + "/" + f.name);
+function filesIn(folder) {
+    return readdirSync(new URL(folder + "/", root), { withFileTypes: true }).flatMap(entry => {
+        const path = folder + "/" + entry.name;
+        if (!entry.isDirectory()) return [path];
+        if (folder.startsWith("test/") && ["bin", "obj"].includes(entry.name)) return [];
+        return filesIn(path);
+    });
+}
+
+const files = filesIn("src");
+const section = bytes("docs/design.md").toString().split("### Source and test inventory\n")[1];
+assert(section, "Missing LLD §2 source and test inventory");
+const rows = section.split("\n## ")[0].matchAll(/^\| `((?:src|test)\/[^`\n]+)` \|/gm);
+const expected = [...pinned[provider + "-mojo"].files, ...Array.from(rows, row => row[1])];
+assert.deepEqual([...files, ...filesIn("test")].sort(), expected.sort());
+
 for (const [repo, {commit, files: paths}] of Object.entries(pinned)) {
     const sibling = new URL("../" + repo, root);
     const dir = fileURLToPath(existsSync(sibling) ? sibling : new URL("../../speed-hana/" + repo, root));

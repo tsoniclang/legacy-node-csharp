@@ -1,6 +1,6 @@
 {
     "node-mojo": {
-        "commit": "835a37d747db9d14b93d59b32a01c3ec80ce41ad",
+        "commit": "a6f5536e90f54af51e8aa18d1a40308602899f28",
         "files": [
             "src/assert.ts",
             "src/assert/strict.ts",
@@ -257,7 +257,7 @@
         ]
     },
     "globals-csharp": {
-        "commit": "633ea4a16adbd0a4c166b65a9882f101a760ca61",
+        "commit": "4bd46557c032683cc3123c04440019b9adcb1e4a",
         "files": [
             "native/releases.json",
             "src/crypto/evp.cs",
@@ -283,10 +283,10 @@
             "src/text/join.cs",
             "src/timers/handles.cs",
             "src/url/host.cs",
-            "test/limits/Program.cs",
-            "test/limits/limits.csproj",
-            "test/package.mjs",
-            "test/structure.mjs"
+            "test/architecture/limits/Program.cs",
+            "test/architecture/limits/limits.csproj",
+            "test/architecture/package.mjs",
+            "test/architecture/structure.mjs"
         ]
     }
 }
